@@ -9,7 +9,7 @@ The source-quote rule (ADR 0007) confirms a value when its quote occurs somewher
 - **4:** the recipient's name given as `Supplier.Name`, quoted from the recipient's line;
 - **5:** the value `Ltd` with the whole document as its quote — the report was `Valid`;
 - **15:** the supplier's IBAN given as `Recipient.Iban`, quoted from the supplier's line — the report was `Valid`;
-- **16:** `LineItems[1].Quantity` quoted from the line of item 2 — the value itself was `Pass`.
+- **16:** `LineItems[1].Quantity` quoted from the line of item 2 — the value itself was `Pass`. Rule 4 below closes this for a quote that lies on item 2's line only; it does not close every way of taking a value from another item (see "What still passes").
 
 A quote that may be the whole document, or that two fields may share, is too weak a check for "the model never has the last word". This ADR narrows what counts as a supporting quote, with rules a script can decide.
 
@@ -61,13 +61,27 @@ These rules are textual; they make the quote small, local and owned by one field
 - **Semantically wrong but textually present values** in general: a value quoted from a short passage that belongs to a different field of another kind (the recipient's postcode as the invoice number), a total taken from the wrong total line, or two fields of the same kind swapped (supplier and recipient IBAN each from the other's line — each quote is its own occurrence, so nothing is shared).
 - **Two printings of the same text** count as separate: an IBAN printed twice may confirm both parties. That is correct when the invoice really names the account twice and a gap when it does not.
 
+- **Values taken from another line item** in three ways that rule 4 accepts, because it asks only for one shared source line between *any* admissible occurrence of the value's quote and *any* admissible occurrence of the Description quote:
+  - a 2- or 3-line quote that spans the item's own line and the line of another item; the occurrence shares the item's own line with the description, so the value of the other item passes;
+  - a short numeric quote, such as `1`, that matches inside another number on the item's own line (the `1` in `100,00`); occurrences are not bound to token boundaries;
+  - a Description quote that occurs on several item lines, such as `20 %`; every one of those lines then counts as the item's line.
+- **A same-kind value whose partner is absent.** Rule 3 decides only when both values of a kind are present: the recipient's IBAN given as `Supplier.Iban`, with no `Recipient.Iban` extracted, passes.
+- **A truncated partner that also occurs elsewhere.** If the partner value is cut short (`Ltd` as `Recipient.Name`) and its text also occurs at another place, a non-overlapping pair exists and rule 3 no longer fails the misassigned value (the recipient's name as `Supplier.Name`, review example 4).
+
+All of these pass the source-quote rule. In the demonstrated cases other rules often still make the report `NotValid` — the line-item arithmetic for a quantity or price from another item, the mandatory-fields rule for a missing value — but not always: the last two cases can end in a `Valid` report.
+
 Closing these needs knowledge of what a field means on the page — labels, columns, blocks — which a deterministic check over the text layer does not have. The arithmetic, identifier and mandatory-fields rules (ADR 0004–0006) catch part of it.
+
+## Limits of the approach
+
+Textual quote matching cannot bind a value to its field with certainty. Deterministic rules over the text layer can narrow the gap — make a quote short, local and not shared — but not close it: knowing that a number is the quantity of item 1, or that a name belongs to the supplier, needs layout (columns, blocks, positions) or semantics (labels and their meaning), which are out of scope here. The next lever is the extraction prompt: asking the model for short quotes that cover one field only, from the field's own line, removes most of the bypasses above at their source. That change and its measurement belong with the README and live-test work of issue #14.
 
 ## Alternatives
 
 - **One source line per quote.** Breaks addresses and wrapped descriptions, which are commonly printed over two or three lines. Rejected in favour of a 3-line span.
 - **Share by start position** (two quotes are shared when they start at the same place). A different prefix around the same text sidesteps it (`IBAN QZ00 …` versus `QZ00 …`). Rejected; overlap of character ranges is used.
 - **Rule 4 within a 3-line window around the description.** Adjacent items lie within that window, so review example 16 would pass. Rejected; a shared line is required.
+- **Compare a partner that failed rule 2 through all of its occurrences** in rule 3, instead of only the admissible ones. It would fail a value whose only occurrence lies inside the partner's rejected long quote, and it would not fail same-kind values that merely sit next to a long quote. Not chosen: the operator decided that rules 3 and 4 use admissible occurrences only, the impact is low, and the report is `NotValid` in that case anyway, because the partner itself fails rule 2.
 - **Lines in `TextNormalizer`.** Would change a public helper every caller relies on and the text the `quote not found` check searches. Rejected; `SourceLines` normalises per line and proves its joined text equal to `TextNormalizer.Normalize`.
 - **Configurable thresholds.** Would make the verdict depend on settings. Rejected for now.
 
@@ -75,6 +89,6 @@ Closing these needs knowledge of what a field means on the page — labels, colu
 
 - Extraction must quote each value from its own line or block: a quote of more than 160 characters, or one that spans more than three lines, fails.
 - Two parties cannot both be confirmed by one printing of a name, address, VAT ID or IBAN.
-- A line-item amount or quantity must be quoted from the line of its own item when that item's description is confirmed.
+- When an item's description is confirmed, a line-item quantity, unit price or net amount needs at least one admissible occurrence that shares a source line with at least one admissible occurrence of the Description quote. A quote of another item's line alone fails; a wider quote that also covers the item's own line, a digit fragment on that line, or an ambiguous description still passes (see "What still passes").
 - The shared sample invoice still yields `Valid`: every quote is one line, under 160 characters, and party values come from different lines.
 - `SourceQuoteRule` and `SourceLines` link this ADR; ADR 0007 points here.
