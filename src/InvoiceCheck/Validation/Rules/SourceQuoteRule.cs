@@ -7,19 +7,27 @@ namespace InvoiceCheck.Validation.Rules;
 
 /// <summary>
 /// The model proposes, code decides: every extracted value must carry a quote that occurs in the
-/// source text and from which the value can be derived. Values are walked in a fixed order
-/// (<c>Number</c>, <c>IssueDate</c>, <c>Supplier.*</c>, <c>Recipient.*</c>, <c>Currency</c>,
-/// <c>LineItems[i].*</c>, <c>TaxBreakdown[i].*</c>, <c>NetTotal</c>, <c>TaxTotal</c>,
-/// <c>GrossTotal</c>; indices 1-based). A value that is null, or a text value that is empty or
-/// whitespace-only, is missing and skipped. Per value, in this order: no usable quote →
-/// <see cref="QuoteMissing"/>; quote not in the normalised source text →
-/// <see cref="QuoteNotFound"/>; value not derivable from the quote → <see cref="ValueMismatch"/>.
+/// source text, from which the value can be derived, and that supports exactly its own field.
+/// Values are walked in a fixed order (<c>Number</c>, <c>IssueDate</c>, <c>Supplier.*</c>,
+/// <c>Recipient.*</c>, <c>Currency</c>, <c>LineItems[i].*</c>, <c>TaxBreakdown[i].*</c>,
+/// <c>NetTotal</c>, <c>TaxTotal</c>, <c>GrossTotal</c>; indices 1-based). A value that is null,
+/// or a text value that is empty or whitespace-only, is missing and skipped. Per value, the first
+/// failing check gives its one reason: no usable quote → <see cref="QuoteMissing"/>; quote not in
+/// the normalised source text → <see cref="QuoteNotFound"/>; value not derivable from the quote →
+/// <see cref="ValueMismatch"/> (ADR 0007); then the quote scope rules of ADR 0014: (1) quote
+/// longer than <see cref="MaxQuoteLength"/> characters → <c>quote too long</c>; (2) no
+/// occurrence within <see cref="MaxQuoteLines"/> raw source lines →
+/// <see cref="QuoteSpansTooManyLines"/>; (3) two party values of the same kind (name, address,
+/// VAT ID, IBAN) without a pair of non-overlapping occurrences → <c>quote shared with</c> the
+/// other path; (4) a line item's quantity, unit price or net amount with no occurrence on a line
+/// of its confirmed description → <c>quote not on the line of item</c>. Rules 3 and 4 use only
+/// the occurrences within the line span (<see cref="SourceLines"/>).
 /// One result: <c>Fail</c> lists every offending path with its reason, in <c>Field</c> (first)
-/// and <c>Fields</c> (all); otherwise <c>Pass</c> when a value was checked, else
+/// and <c>Fields</c> (all, walk order); otherwise <c>Pass</c> when a value was checked, else
 /// <c>NotApplicable</c>.
 /// The walk is <see cref="InvoiceValues.Walk"/>, shared with the check report.
 /// Decision: docs/adr/0007-model-proposes-code-decides.md,
-/// docs/adr/0011-extraction-pipeline.md (shared walk)
+/// docs/adr/0011-extraction-pipeline.md (shared walk), docs/adr/0014-quote-scope.md (quote scope)
 /// </summary>
 public sealed class SourceQuoteRule : IValidationRule
 {
@@ -31,6 +39,15 @@ public sealed class SourceQuoteRule : IValidationRule
 
     /// <summary>Reason for a value that cannot be derived from its quote.</summary>
     public const string ValueMismatch = "value does not match its quote";
+
+    /// <summary>Longest accepted quote, in characters after normalisation (rule 1, ADR 0014).</summary>
+    public const int MaxQuoteLength = 160;
+
+    /// <summary>Most raw source lines an accepted occurrence may span, blank lines included (rule 2, ADR 0014).</summary>
+    public const int MaxQuoteLines = 3;
+
+    /// <summary>Reason for a value none of whose quote occurrences lies within <see cref="MaxQuoteLines"/> lines.</summary>
+    public const string QuoteSpansTooManyLines = "quote spans more than 3 lines";
 
     // Printed currency forms and the ISO 4217 code each stands for. A currency value that is one
     // of these forms also matches a quote containing any other form of the same code
@@ -55,6 +72,10 @@ public sealed class SourceQuoteRule : IValidationRule
         @"(?<sign>(?<![\p{L}0-9])[-+])?(?<run>[0-9]+(?:[., ][0-9]+)*)",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
 
+    private static readonly Regex LineItemPath = new(
+        @"^LineItems\[(?<item>[0-9]+)\]\.(?<field>[A-Za-z]+)$",
+        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
+
     private static readonly Regex[] DatePatterns =
     [
         // d.M.yyyy
@@ -77,13 +98,30 @@ public sealed class SourceQuoteRule : IValidationRule
         ArgumentNullException.ThrowIfNull(invoice);
         ArgumentNullException.ThrowIfNull(sourceText);
 
-        var walk = new Walk(TextNormalizer.Normalize(sourceText));
+        var walk = new Walk(new SourceLines(sourceText));
         foreach (var value in InvoiceValues.Walk(invoice))
         {
             walk.Check(value);
         }
 
         return walk.Result(Id);
+    }
+
+    /// <summary>Reason for a quote longer than <see cref="MaxQuoteLength"/> characters (rule 1).</summary>
+    internal static string QuoteTooLong(int length) =>
+        string.Create(CultureInfo.InvariantCulture, $"quote too long ({length} characters, at most {MaxQuoteLength})");
+
+    /// <summary>Reason for a party value whose quote shares every occurrence with <paramref name="otherPath"/> (rule 3).</summary>
+    internal static string QuoteSharedWith(string otherPath) => $"quote shared with {otherPath}";
+
+    /// <summary>Reason for a line-item value quoted off the line of item <paramref name="item"/> (rule 4, 1-based).</summary>
+    internal static string QuoteNotOnItemLine(string item) => $"quote not on the line of item {item}";
+
+    /// <summary>The 1-based item index and field name of a <c>LineItems[i].Field</c> path, or nulls.</summary>
+    private static (string? Item, string? Field) LineItemField(string path)
+    {
+        var match = LineItemPath.Match(path);
+        return match.Success ? (match.Groups["item"].Value, match.Groups["field"].Value) : (null, null);
     }
 
     /// <summary>Every number the quote can be read as; see ADR 0007 for the accepted forms.</summary>
@@ -247,11 +285,37 @@ public sealed class SourceQuoteRule : IValidationRule
             && CurrencyForms.Any(f => f.Iso == iso && quote.Contains(f.Printed, StringComparison.Ordinal));
     }
 
-    /// <summary>Walks the values of one invoice and collects the offending paths in walk order.</summary>
-    private sealed class Walk(string source)
+    private static string? PartyKind(string path)
     {
-        private readonly List<string> _paths = [];
-        private readonly List<string> _offences = [];
+        var dot = path.IndexOf('.', StringComparison.Ordinal);
+        if (dot < 0 || path[..dot] is not ("Supplier" or "Recipient"))
+        {
+            return null;
+        }
+
+        var field = path[(dot + 1)..];
+        return field is "Name" or "Address" or "VatId" or "Iban" ? field : null;
+    }
+
+    /// <summary>
+    /// <c>true</c> when one occurrence of each list exists such that the two do not overlap.
+    /// </summary>
+    private static bool HasSeparateOccurrences(IReadOnlyList<SourceOccurrence> first, IReadOnlyList<SourceOccurrence> second) =>
+        first.Any(a => second.Any(b => !a.Overlaps(b)));
+
+    /// <summary>A value that passed the checks of ADR 0007, with its occurrences within the line span.</summary>
+    private sealed record Candidate(InvoiceValue Value, IReadOnlyList<SourceOccurrence> Admissible);
+
+    /// <summary>
+    /// Walks the values of one invoice, collects one reason per offending path and reports them
+    /// in walk order. Rules 3 and 4 need every value first, so reasons are kept per path and
+    /// emitted only at the end.
+    /// </summary>
+    private sealed class Walk(SourceLines lines)
+    {
+        private readonly List<string> _order = [];
+        private readonly Dictionary<string, string> _reasons = new(StringComparer.Ordinal);
+        private readonly List<Candidate> _candidates = [];
         private int _checked;
 
         // A missing value (null, or text that is empty or whitespace-only) is skipped: an empty
@@ -277,14 +341,19 @@ public sealed class SourceQuoteRule : IValidationRule
                 _ => throw new InvalidOperationException($"Unsupported value type at {value.Path}."),
             };
 
-            CheckOne(value.Path, value.SourceQuote, matches);
+            CheckOne(value, matches);
         }
 
         public RuleResult Result(string ruleId)
         {
-            if (_paths.Count > 0)
+            ApplySharing();
+            ApplyLineItemLocality();
+
+            var paths = _order.Where(_reasons.ContainsKey).ToList();
+            if (paths.Count > 0)
             {
-                return RuleResult.ForFields(ruleId, RuleStatus.Fail, string.Join("; ", _offences), _paths);
+                var offences = paths.Select(p => $"{p}: {_reasons[p]}");
+                return RuleResult.ForFields(ruleId, RuleStatus.Fail, string.Join("; ", offences), paths);
             }
 
             return _checked > 0
@@ -292,19 +361,109 @@ public sealed class SourceQuoteRule : IValidationRule
                 : new RuleResult(ruleId, RuleStatus.NotApplicable, "no extracted values");
         }
 
-        private void CheckOne(string path, string? rawQuote, Func<string, bool> matches)
+        // ADR 0007 checks first, then rule 1 (length) and rule 2 (line span). A value that
+        // passes the ADR 0007 checks becomes a candidate for rules 3 and 4, also when it failed
+        // rule 1 or 2 (it then keeps that reason but still counts as a partner in rule 3).
+        private void CheckOne(InvoiceValue value, Func<string, bool> matches)
         {
             _checked++;
-            var quote = rawQuote is null ? string.Empty : TextNormalizer.Normalize(rawQuote);
-            var offence = quote.Length == 0 ? QuoteMissing
-                : !source.Contains(quote, StringComparison.Ordinal) ? QuoteNotFound
-                : !matches(quote) ? ValueMismatch
-                : null;
-
-            if (offence is not null)
+            _order.Add(value.Path);
+            var quote = value.SourceQuote is null ? string.Empty : TextNormalizer.Normalize(value.SourceQuote);
+            if (quote.Length == 0)
             {
-                _paths.Add(path);
-                _offences.Add($"{path}: {offence}");
+                _reasons[value.Path] = QuoteMissing;
+                return;
+            }
+
+            var occurrences = lines.Find(quote);
+            if (occurrences.Count == 0)
+            {
+                _reasons[value.Path] = QuoteNotFound;
+                return;
+            }
+
+            if (!matches(quote))
+            {
+                _reasons[value.Path] = ValueMismatch;
+                return;
+            }
+
+            var admissible = occurrences.Where(o => o.LineSpan <= MaxQuoteLines).ToList();
+            _candidates.Add(new Candidate(value, admissible));
+            if (quote.Length > MaxQuoteLength)
+            {
+                _reasons[value.Path] = QuoteTooLong(quote.Length);
+            }
+            else if (admissible.Count == 0)
+            {
+                _reasons[value.Path] = QuoteSpansTooManyLines;
+            }
+        }
+
+        // Rule 3: two values of the same party kind fail when no pair of non-overlapping
+        // admissible occurrences exists, one for each quote. Pairwise; the reason names the
+        // first such partner in walk order. A partner without admissible occurrences (it
+        // failed rule 2) cannot share an occurrence and makes no value fail.
+        private void ApplySharing()
+        {
+            var shared = new List<(string Path, string Partner)>();
+            foreach (var value in _candidates)
+            {
+                var kind = PartyKind(value.Value.Path);
+                if (kind is null || _reasons.ContainsKey(value.Value.Path))
+                {
+                    continue;
+                }
+
+                var partner = _candidates.FirstOrDefault(other =>
+                    !ReferenceEquals(other, value)
+                    && PartyKind(other.Value.Path) == kind
+                    && other.Admissible.Count > 0
+                    && !HasSeparateOccurrences(value.Admissible, other.Admissible));
+                if (partner is not null)
+                {
+                    shared.Add((value.Value.Path, partner.Value.Path));
+                }
+            }
+
+            // Decided on the state after rules 1 and 2 for every value, then recorded, so the
+            // outcome does not depend on the order the pairs are visited in.
+            foreach (var (path, partner) in shared)
+            {
+                _reasons[path] = QuoteSharedWith(partner);
+            }
+        }
+
+        // Rule 4: Quantity, UnitPrice and NetAmount of an item must have an admissible
+        // occurrence sharing a raw line with an admissible occurrence of the item's Description.
+        // Applies only when the Description passed ADR 0007 and rules 1 and 2.
+        private void ApplyLineItemLocality()
+        {
+            var descriptions = new Dictionary<string, Candidate>(StringComparer.Ordinal);
+            foreach (var candidate in _candidates)
+            {
+                var (item, field) = LineItemField(candidate.Value.Path);
+                if (field == "Description" && !_reasons.ContainsKey(candidate.Value.Path))
+                {
+                    descriptions[item!] = candidate;
+                }
+            }
+
+            foreach (var candidate in _candidates)
+            {
+                var (item, field) = LineItemField(candidate.Value.Path);
+                if (field is not ("Quantity" or "UnitPrice" or "NetAmount")
+                    || _reasons.ContainsKey(candidate.Value.Path)
+                    || !descriptions.TryGetValue(item!, out var description))
+                {
+                    continue;
+                }
+
+                var onItsLine = candidate.Admissible.Any(o => description.Admissible.Any(o.SharesALineWith));
+                if (!onItsLine)
+                {
+                    _reasons[candidate.Value.Path] = QuoteNotOnItemLine(item!);
+                }
             }
         }
     }

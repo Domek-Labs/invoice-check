@@ -110,6 +110,71 @@ public class InvoiceCheckServiceTests
         Assert.Equal(expected, verdict.Reasons);
     }
 
+    // ---- the review examples of #9: a quote must support exactly its own field (ADR 0014) ---
+
+    [Fact]
+    public async Task ReviewExample4TheRecipientNameAsSupplierNameIsNotValid()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["supplier"]!["name"] = new JsonObject { ["value"] = "Placeholder Customer Ltd", ["sourceQuote"] = "Bill to Placeholder Customer Ltd" };
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        Assert.Equal(ValueStatus.Fail, VerdictOf(report, "Supplier.Name").Status);
+        Assert.Equal(ValueStatus.Fail, VerdictOf(report, "Recipient.Name").Status);
+        Assert.Equal(
+            "Supplier.Name: quote shared with Recipient.Name; Recipient.Name: quote shared with Supplier.Name",
+            ResultOf(report, RuleIds.SourceQuote).Reason);
+    }
+
+    [Fact]
+    public async Task ReviewExample5AValueQuotedWithTheWholeDocumentIsNotValid()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["supplier"]!["name"] = new JsonObject { ["value"] = "Ltd", ["sourceQuote"] = string.Join('\n', SampleInvoice.Lines) };
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        var verdict = VerdictOf(report, "Supplier.Name");
+        Assert.Equal(ValueStatus.Fail, verdict.Status);
+        Assert.Equal(["Supplier.Name"], ResultOf(report, RuleIds.SourceQuote).Fields);
+        Assert.StartsWith("Supplier.Name: quote too long (", ResultOf(report, RuleIds.SourceQuote).Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ReviewExample15TheSupplierIbanAsRecipientIbanIsNotValid()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["recipient"]!["iban"] = new JsonObject
+        {
+            ["value"] = SampleInvoice.SupplierIban.Replace(" ", string.Empty, StringComparison.Ordinal),
+            ["sourceQuote"] = $"IBAN {SampleInvoice.SupplierIban}",
+        };
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        Assert.Equal(ValueStatus.Fail, VerdictOf(report, "Recipient.Iban").Status);
+        Assert.Equal(ValueStatus.Fail, VerdictOf(report, "Supplier.Iban").Status);
+        Assert.Equal(["Supplier.Iban", "Recipient.Iban"], ResultOf(report, RuleIds.SourceQuote).Fields);
+    }
+
+    [Fact]
+    public async Task ReviewExample16AQuantityQuotedFromTheNextItemsLineIsNotValid()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["lineItems"]![0]!["quantity"] = new JsonObject { ["value"] = 1m, ["sourceQuote"] = "Travel flat fee 1 x 20,00 = 20,00 20 %" };
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        var verdict = VerdictOf(report, "LineItems[1].Quantity");
+        Assert.Equal(ValueStatus.Fail, verdict.Status);
+        Assert.Contains(verdict.Reasons, r => r.Contains("LineItems[1].Quantity: quote not on the line of item 1", StringComparison.Ordinal));
+    }
+
     // ---- unreadable answers ----------------------------------------------------------------
 
     [Fact]

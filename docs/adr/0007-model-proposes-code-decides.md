@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #6
 
+See also: ADR 0014 (`docs/adr/0014-quote-scope.md`) narrows what counts as a supporting quote — length, line span, no occurrence shared between fields of the same kind, line items on their own line.
+
 ## Context
 
 A language model can return a plausible value that is not in the invoice at all. The arithmetic, identifier and mandatory-fields rules (ADR 0004–0006) cannot catch that: an invented gross total that happens to add up, or an invented IBAN with a correct checksum, passes them. What the model cannot fake as easily is a verbatim passage of the document. Requiring a quote for every value and checking both that the quote occurs in the text and that the value follows from the quote turns invention into a detectable failure.
