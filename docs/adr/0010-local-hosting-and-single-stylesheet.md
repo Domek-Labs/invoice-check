@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #10
 
+Amended by: `docs/adr/0017-single-file-packaging.md` (#13): `app.css` is embedded in the assembly and served through `ManifestEmbeddedFileProvider`, not from `wwwroot/` on disk; the path `/css/app.css` and the one-stylesheet rule are unchanged.
+
 ## Context
 
 The user starts one program and works in a browser tab. There is no terminal to read and no port to remember, and two copies of the program may run at once. The app holds invoices and, once configured, an API key, so it must not be reachable from other machines. The UI will grow page by page (upload and results, settings). Its look must stay consistent and must be changeable in one place, so it cannot be spread over inline styles, page-level style blocks and further stylesheets.
@@ -35,7 +37,7 @@ Every page carries a `Quit` button in the footer. It posts to `/quit` (`Pages/Qu
 
 ### One stylesheet
 
-`src/InvoiceCheck/wwwroot/css/app.css` is the only stylesheet. `Pages/Shared/_Layout.cshtml` links it as `~/css/app.css`, which is rendered as `/css/app.css`. `Pages/_ViewStart.cshtml` gives every page that layout. The link carries no `asp-append-version`, because the query string would break the exact-`href` check below. Static files are served by `UseStaticFiles`, not by fingerprinting static assets, for the same reason.
+`src/InvoiceCheck/wwwroot/css/app.css` is the only stylesheet. `Pages/Shared/_Layout.cshtml` links it as `~/css/app.css`, which is rendered as `/css/app.css`. `Pages/_ViewStart.cshtml` gives every page that layout. The link carries no `asp-append-version`, because the query string would break the exact-`href` check below. Static files are served by `UseStaticFiles`, not by fingerprinting static assets, for the same reason. *Amended by ADR 0017:* `UseStaticFiles` serves the copy of `wwwroot/` embedded in the assembly (`ManifestEmbeddedFileProvider`), so the single-file executable needs no `wwwroot/` folder; editing `app.css` needs a rebuild to show up.
 
 The file has two parts:
 

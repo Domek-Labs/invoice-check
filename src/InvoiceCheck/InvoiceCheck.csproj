@@ -4,15 +4,45 @@
     <RootNamespace>InvoiceCheck</RootNamespace>
   </PropertyGroup>
 
+  <!-- Self-contained single-file executables, built by scripts/publish.sh into dist/<rid>/.
+       No trimming: Razor Pages and the reflection-based JSON serialisation need the full framework.
+       Decision: docs/adr/0017-single-file-packaging.md -->
+  <PropertyGroup>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishTrimmed>false</PublishTrimmed>
+    <!-- wwwroot is embedded (below), so no static web assets endpoints file and no web.config is
+         written next to the executable: dist/<rid>/ holds only the executable and appsettings.json. -->
+    <GenerateEmbeddedFilesManifest>true</GenerateEmbeddedFilesManifest>
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+    <IsTransformWebConfigDisabled>true</IsTransformWebConfigDisabled>
+  </PropertyGroup>
+
+  <!-- A RID-specific build (the publish) writes no .pdb next to the executable. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+
   <ItemGroup>
     <!-- PDF text reading, exact version, Apache-2.0; decision: docs/adr/0008-pdf-text-reading.md -->
     <PackageReference Include="PdfPig" Version="0.1.16" />
+    <!-- Serves the embedded wwwroot (ManifestEmbeddedFileProvider), exact version, MIT;
+         decision: docs/adr/0017-single-file-packaging.md -->
+    <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>
     <!-- The system prompt lives only in this file and is embedded, so the single-file build carries it. -->
     <!-- Decision: docs/adr/0011-extraction-pipeline.md -->
     <EmbeddedResource Include="Extraction/Prompts/extract-invoice.md" LogicalName="InvoiceCheck.Extraction.Prompts.extract-invoice.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The stylesheet is embedded and served from the assembly in development, tests and the
+         published executable alike: one serving path. Decision: docs/adr/0017-single-file-packaging.md -->
+    <Content Remove="wwwroot/**" />
+    <EmbeddedResource Include="wwwroot/**" />
   </ItemGroup>
 
 </Project>

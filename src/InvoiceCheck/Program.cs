@@ -4,8 +4,16 @@ using InvoiceCheck.Hosting;
 using InvoiceCheck.Pages;
 using InvoiceCheck.Validation;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.FileProviders;
 
-var builder = WebApplication.CreateBuilder(args);
+// A double-clicked executable starts in an arbitrary working directory, so the content root is the
+// folder of the executable: appsettings.json is read from next to it.
+// Decision: docs/adr/0017-single-file-packaging.md
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory,
+});
 
 // Environment variables with the INVOICECHECK_ prefix come last, so they win over appsettings.json.
 // Decision: docs/adr/0009-model-endpoint-client.md
@@ -35,7 +43,12 @@ builder.Services.AddRazorPages();
 
 var app = builder.Build();
 
-app.UseStaticFiles();
+// The stylesheet is embedded in the assembly and served from there, in every environment.
+// Decision: docs/adr/0017-single-file-packaging.md
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new ManifestEmbeddedFileProvider(typeof(Program).Assembly, "wwwroot"),
+});
 app.UseRouting();
 app.MapRazorPages();
 
