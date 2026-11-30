@@ -44,6 +44,18 @@ public class PdfTextReaderTests
     }
 
     [Fact]
+    public void WordsLessThanOnePointApartAreOneLineLeftToRight()
+    {
+        Assert.Equal("FirstWordLeftHere Second", Read(FixturePdf.BaselinesWithinTolerance()));
+    }
+
+    [Fact]
+    public void WordsMoreThanOnePointApartAreTwoLinesTopToBottom()
+    {
+        Assert.Equal("Second\nFirstWordLeftHere Tail", Read(FixturePdf.BaselinesBeyondTolerance()));
+    }
+
+    [Fact]
     public void ReadingTheSameFileTwiceReturnsIdenticalText()
     {
         var pdf = FixturePdf.TwoPages();
@@ -149,6 +161,15 @@ public class PdfTextReaderTests
         var e = Assert.Throws<InvoiceReadException>(() => Read(Encoding.ASCII.GetBytes("Invoice as plain text, not a PDF.")));
 
         Assert.Equal("This file could not be read as a PDF.", e.Message);
+    }
+
+    [Fact]
+    public void FileWithoutPdfHeaderIsRejectedBeforeTheLibraryIsCalled()
+    {
+        var e = Assert.Throws<InvoiceReadException>(() => Read(Encoding.ASCII.GetBytes("Invoice as plain text, not a PDF.")));
+
+        Assert.Equal("This file could not be read as a PDF.", e.Message);
+        Assert.Null(e.InnerException);
     }
 
     [Fact]

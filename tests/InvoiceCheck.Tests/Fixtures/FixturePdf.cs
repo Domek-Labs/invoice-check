@@ -59,6 +59,40 @@ public static class FixturePdf
         return builder.Build();
     }
 
+    /// <summary>
+    /// A one-page PDF with two words whose baselines differ by 0.5 pt, less than
+    /// <c>PdfTextReader.BaselineTolerance</c>. The right-hand word <c>Second</c> is drawn first and
+    /// placed higher than the left-hand word <c>FirstWordLeftHere</c>, so the line reads
+    /// <c>FirstWordLeftHere Second</c> only if both words are grouped into one line and ordered
+    /// left to right.
+    /// </summary>
+    public static byte[] BaselinesWithinTolerance()
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        var page = builder.AddPage(PageSize.A4);
+        page.AddText("Second", 12, new PdfPoint(200, 700.5), font);
+        page.AddText("FirstWordLeftHere", 12, new PdfPoint(50, 700), font);
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// A one-page PDF with the word <c>Second</c> at x=200 on a baseline 1.5 pt above the
+    /// baseline of the word <c>Tail</c> at x=300, more than <c>PdfTextReader.BaselineTolerance</c>,
+    /// so they are two lines. <c>Tail</c> is 0.5 pt above <c>FirstWordLeftHere</c> at x=50 and
+    /// shares its line. The words are drawn top-right first and the left-hand word last.
+    /// </summary>
+    public static byte[] BaselinesBeyondTolerance()
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        var page = builder.AddPage(PageSize.A4);
+        page.AddText("Second", 12, new PdfPoint(200, 702), font);
+        page.AddText("Tail", 12, new PdfPoint(300, 700.5), font);
+        page.AddText("FirstWordLeftHere", 12, new PdfPoint(50, 700), font);
+        return builder.Build();
+    }
+
     /// <summary>A one-page PDF with <paramref name="text"/> as its single line.</summary>
     public static byte[] SingleLine(string text)
     {
