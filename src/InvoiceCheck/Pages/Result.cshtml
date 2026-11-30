@@ -1,0 +1,93 @@
+@page "/Result/{id}"
+@model InvoiceCheck.Pages.ResultModel
+@using InvoiceCheck.Application
+@using InvoiceCheck.Web
+@{
+    ViewData["Title"] = "Result";
+    ViewData["WideMain"] = true;
+}
+@if (Model.Report is not { } report)
+{
+    <h1 class="page-title">Result not found</h1>
+    <p class="lead">@ResultModel.NotAvailableMessage</p>
+    <p><a href="/">Upload an invoice</a></p>
+}
+else
+{
+    var badge = StatusPresentation.For(report.Status);
+    <h1 class="page-title">Result</h1>
+    <p class="result-summary">
+        Overall status: <span class="status status-badge @badge.CssClass">@badge.Label</span>
+    </p>
+    <p><a href="/">Check another invoice</a></p>
+
+    @if (report.Status == ReportStatus.Unreadable)
+    {
+        <section class="card" aria-labelledby="unreadable-heading">
+            <h2 id="unreadable-heading" class="section-title">The model answer could not be read</h2>
+            <p>Nothing was checked. Reason: <span class="reason">@report.UnreadableReason</span></p>
+        </section>
+    }
+    else
+    {
+        @foreach (var group in Model.Sections)
+        {
+            var headingId = "values-" + group.Title.ToLowerInvariant().Replace(' ', '-');
+            <section class="result-section" aria-labelledby="@headingId">
+                <h2 id="@headingId" class="section-title">@group.Title</h2>
+                <div class="table-scroll">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Field</th>
+                                <th scope="col">Value</th>
+                                <th scope="col">Source quote</th>
+                                <th scope="col">Status</th>
+                                <th scope="col">Reasons</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var value in group.Values)
+                            {
+                                var status = StatusPresentation.For(value.Status);
+                                <tr>
+                                    <th scope="row" class="cell-path">@value.Path</th>
+                                    <td class="cell-value">@value.Value</td>
+                                    <td class="cell-quote">@value.SourceQuote</td>
+                                    <td class="cell-status"><span class="status @status.CssClass">@status.Label</span></td>
+                                    <td class="cell-reasons">@string.Join("; ", value.Reasons)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+
+        <section class="result-section" aria-labelledby="rules-heading">
+            <h2 id="rules-heading" class="section-title">Rule results</h2>
+            <div class="table-scroll">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Rule</th>
+                            <th scope="col">Status</th>
+                            <th scope="col">Reason</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var result in report.Results)
+                        {
+                            var status = StatusPresentation.For(result.Status);
+                            <tr>
+                                <th scope="row" class="cell-path">@result.RuleId</th>
+                                <td class="cell-status"><span class="status @status.CssClass">@status.Label</span></td>
+                                <td class="cell-reasons">@result.Reason</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+}

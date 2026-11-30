@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
+using InvoiceCheck.Application;
 using InvoiceCheck.Hosting;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -79,10 +80,16 @@ public partial class ShellTests(WebApplicationFactory<Program> factory) : IClass
         // Index ("/" and "/Index") and Quit at least; an empty list must not pass.
         Assert.Contains("/", routes);
         Assert.Contains("/quit", routes);
+        Assert.Contains("/Result/{id}", routes);
 
+        // A route with a parameter is requested with a value that exists: the result page with
+        // the id of a stored report. Any other parameterised route fails here until it is mapped.
+        var resultId = factory.Services.GetRequiredService<ReportStore>().Add(CheckReport.Unreadable("text", "reason"));
         using var client = factory.CreateClient();
-        foreach (var route in routes)
+        foreach (var pattern in routes)
         {
+            var route = pattern.Replace("{id}", resultId.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("{", route, StringComparison.Ordinal);
             var response = await client.GetAsync(route);
             var html = await response.Content.ReadAsStringAsync();
 
