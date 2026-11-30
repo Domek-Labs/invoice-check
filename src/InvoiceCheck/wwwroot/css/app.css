@@ -24,7 +24,7 @@
   --color-border: #d6d8db;
   --color-accent: #1f5fa8;
   --color-accent-text: #ffffff;
-  --color-focus: #1f5fa8;
+  --color-focus: var(--color-accent);
 
   --color-pass: #1e6b3a;
   --color-pass-bg: #e3f2e8;
@@ -66,7 +66,7 @@
     --color-border: #3a3e43;
     --color-accent: #7fb2ec;
     --color-accent-text: #0e1a29;
-    --color-focus: #7fb2ec;
+    --color-focus: var(--color-accent);
 
     --color-pass: #8fd6a6;
     --color-pass-bg: #1d3526;
