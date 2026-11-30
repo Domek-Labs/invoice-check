@@ -17,6 +17,13 @@ scripts/check-language.sh
 
 The stack is fixed to C# on .NET 10 (see `docs/adr/0001-pinned-stack-csharp-dotnet10.md`): `Directory.Build.props` sets the target framework and compiler strictness for every project, `Directory.Build.targets` fails the build if a project overrides it, and `scripts/check-language.sh` rejects files in any other language.
 
+## Domain model and rule contract
+
+- `src/InvoiceCheck/Domain/` holds the invoice records (`Invoice`, `Party`, `LineItem`, `TaxLine`). Every extracted value is an `Extracted<T>`: the value (or `null` when missing) and the quote from the invoice text it came from. Optional fields default to `Extracted<T>.Missing`; money and rates are `decimal`, a tax rate is a percentage (`19` = 19 %).
+- `src/InvoiceCheck/Validation/` holds the rule contract: a rule implements `IValidationRule` (`Id`, `Description`, `Check(Invoice, string sourceText)`) and returns a `RuleResult` (`Pass`, `Fail` or `NotApplicable` with an English reason). `RuleSet` runs every rule once and returns the results ordered by rule id; duplicate ids are rejected, and a rule that throws becomes a `Fail` naming the exception type.
+
+Decision: `docs/adr/0003-invoice-model-and-rule-contract.md`.
+
 ## Tests
 
 `scripts/run-tests.sh [--junit <path>]` is the single command for running the tests, locally and in CI (see `docs/adr/0002-test-entry-point-and-ci.md`). It runs `dotnet test --nologo` for the solution and:
