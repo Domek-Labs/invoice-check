@@ -33,7 +33,7 @@ The form is antiforgery-protected (every Razor Pages POST). Validation, all fiel
 | Temperature | `double.TryParse` with `NumberStyles.AllowDecimalPoint` and the invariant culture, 0–2 inclusive (`0,5` is rejected, so the meaning never depends on the browser's culture) |
 | Timeout | `int.TryParse` with `NumberStyles.None`, 1–600 inclusive |
 
-Invalid input re-renders the form with HTTP 400 and the messages, keeps what was typed (except the key, and a base URL is shown without its user info), and changes nothing. A valid save sets the override and re-renders the page with `Settings saved for this session. They are not written to disk.` `?handler=Reset` drops the override.
+Invalid input re-renders the form with HTTP 400 and the messages, keeps what was typed (except the key, and a base URL is shown as `scheme://host[:port]/path`, without its user info and query, see §Credentials in the base URL), and changes nothing. A valid save sets the override and re-renders the page with `Settings saved for this session. They are not written to disk.` `?handler=Reset` drops the override.
 
 **Test connection** (`?handler=Test`) calls `IModelClient.CompleteJsonAsync` with a fixed minimal prompt and the schema `{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}`, using the options in effect. Success shows `Connection works.`; a `ModelCallException` or `ModelConfigurationException` shows its message (ADR 0009 keeps both free of the key and the response body).
 
