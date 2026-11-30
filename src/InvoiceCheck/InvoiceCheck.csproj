@@ -4,4 +4,9 @@
     <RootNamespace>InvoiceCheck</RootNamespace>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- PDF text reading, exact version, Apache-2.0; decision: docs/adr/0008-pdf-text-reading.md -->
+    <PackageReference Include="PdfPig" Version="0.1.16" />
+  </ItemGroup>
+
 </Project>
