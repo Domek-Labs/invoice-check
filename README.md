@@ -24,6 +24,22 @@ The stack is fixed to C# on .NET 10 (see `docs/adr/0001-pinned-stack-csharp-dotn
 
 Decision: `docs/adr/0003-invoice-model-and-rule-contract.md`.
 
+## Arithmetic rules
+
+`src/InvoiceCheck/Validation/Rules/` recomputes the invoice's numbers instead of trusting the extracted ones. Each rule is one class; the ids are constants in `RuleIds.cs`.
+
+| Id | Checks |
+|---|---|
+| `line-item-amount` | per line: quantity × unit price = net amount |
+| `tax-per-rate` | per tax line: net × rate / 100 = tax |
+| `net-total` | sum of line net amounts = net total |
+| `tax-total` | sum of tax-line taxes = tax total |
+| `gross-total` | net total + tax total = gross total |
+
+All amounts are `decimal`. The computed value is rounded to two decimals (midpoint away from zero) and may differ from the found value by at most 0.01. The per-line rules return one result for all lines: `Fail` lists every failing line (1-based), `Pass` counts skipped lines, `NotApplicable` when no line could be checked. A missing input makes a totals rule `NotApplicable`; it never counts as zero. Reasons use a dot and two decimals in any culture: `expected 120.00, found 121.00`. The rules are not yet registered in a running rule set.
+
+Decision: `docs/adr/0004-arithmetic-rules.md`.
+
 ## Tests
 
 `scripts/run-tests.sh [--junit <path>]` is the single command for running the tests, locally and in CI (see `docs/adr/0002-test-entry-point-and-ci.md`). It runs `dotnet test --nologo` for the solution and:
