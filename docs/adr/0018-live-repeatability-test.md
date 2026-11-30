@@ -14,7 +14,7 @@ A test that calls a real endpoint cannot be part of the default run: it needs an
 
 `tests/InvoiceCheck.Tests/Live/LiveFactAttribute.cs` is a fact attribute that sets `Skip` in its constructor unless the environment variable `INVOICECHECK_LIVE` is exactly `1` (not `true`, not ` 1`). The skip reason names the variable and the `INVOICECHECK_MODEL__*` variables, never an endpoint, host or model. A default run — `dotnet test --nologo` or `scripts/run-tests.sh` — therefore reports the test as skipped and makes no network call. The JUnit logger writes `<skipped>`, so `scripts/run-tests.sh` counts it in `# tests` and in neither `# pass` nor `# fail` (ADR 0002).
 
-The test class carries `[Trait("Category", "Live")]`, so it can be selected on its own: `INVOICECHECK_LIVE=1 dotnet test --nologo --filter Category=Live`.
+The test class carries `[Trait("Category", "Live")]`, so it can be selected on its own: `INVOICECHECK_LIVE=1 dotnet test --nologo --filter Category=Live --logger "console;verbosity=detailed"`.
 
 ### What the test does
 
@@ -26,7 +26,7 @@ The input is the synthetic sample invoice `SampleInvoice.Pdf()` (`tests/InvoiceC
 
 The ten `CheckReportJson.Serialize` outputs must be **byte-identical** — the report equality the pipeline already defines (ADR 0011), with nothing looser. `ReportComparison` (`tests/InvoiceCheck.Tests/Live/ReportComparison.cs`) compares each run with run 1. On a difference the failure message names the first differing run and the first JSON path at which it differs, found by walking both documents in order (`Run 4 differs from run 1 at $.values[12].sourceQuote.`); it never prints the model answer or a value.
 
-For every run the test also prints one line with the report status and the count of values per value status — the enum name, with the UI label where it differs: `Run 1: status Valid; values: Pass 27, Fail 0, Missing 0, Unchecked (Not checked) 0`. A stable but poor result (ten identical `NotValid` reports) is then visible, not hidden behind a green test.
+For every run the test also prints one line with the report status and the count of values per value status — the enum name, with the UI label where it differs: `Run 1: status Valid; values: Pass 27, Fail 0, Missing 0, Unchecked (Not checked) 0`. A stable but poor result (ten identical `NotValid` reports) is then visible, not hidden behind a green test. The documented command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
 
 `ReportComparisonTests` tests the helper with plain facts and recorded answers, without the `Live` trait and without network; they run in every test run and in CI.
 

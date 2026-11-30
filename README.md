@@ -331,11 +331,11 @@ The unit tests prove that the code is deterministic. They cannot show whether yo
 ```bash
 export INVOICECHECK_MODEL__BASEURL=https://llm.test/v1
 export INVOICECHECK_MODEL__MODEL=<model-name>
-INVOICECHECK_LIVE=1 dotnet test --nologo --filter Category=Live
+INVOICECHECK_LIVE=1 dotnet test --nologo --filter Category=Live --logger "console;verbosity=detailed"
 ```
 
 - It checks the synthetic sample invoice (`SampleInvoice.Pdf()`) ten times through the real pipeline and asserts that the ten serialised reports are **byte-identical**. On a difference it names the first differing run and the first differing JSON path (`Run 4 differs from run 1 at $.values[12].sourceQuote.`), never the model's answer.
-- For every run it prints the report status and the count per value status (`Run 1: status Valid; values: Pass 27, Fail 0, Missing 0, Unchecked (Not checked) 0`), so a stable but poor result is visible too.
+- For every run it prints the report status and the count per value status (`Run 1: status Valid; values: Pass 27, Fail 0, Missing 0, Unchecked (Not checked) 0`), so a stable but poor result is visible too. The command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
 - The endpoint comes from the `INVOICECHECK_MODEL__*` environment variables only; `appsettings.json` is not read. With `INVOICECHECK_LIVE=1` but no base URL or model, the test fails with the message naming the missing key (`Model:BaseUrl is not set`).
 - Without `INVOICECHECK_LIVE` set to exactly `1`, the test is skipped: `dotnet test --nologo` and `scripts/run-tests.sh` report it as skipped and make no network call. It never runs in CI.
 
