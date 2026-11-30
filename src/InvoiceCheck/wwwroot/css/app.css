@@ -1,0 +1,253 @@
+/*
+  app.css: the one stylesheet of invoice-check.
+
+  Every page links this file through Pages/Shared/_Layout.cshtml, and nothing else styles a
+  page: no other stylesheet, no style attribute, no style block. Change the look here, once.
+
+  The file has two parts:
+    1. Design tokens: every colour and every length, as custom properties. They sit between
+       the "tokens:start" and "tokens:end" markers, once for the light scheme and once for the
+       dark scheme. Change a token and every rule that uses it changes with it.
+    2. Rules: they use only var(--...) for colours and lengths, never a literal value.
+
+  scripts/check-styles.sh enforces both parts.
+  Decision: docs/adr/0010-local-hosting-and-single-stylesheet.md
+*/
+
+/* 1. Design tokens: light scheme (default) */
+:root {
+  /* tokens:start */
+  --color-bg: #f7f7f5;
+  --color-surface: #ffffff;
+  --color-text: #1d1f21;
+  --color-text-muted: #55595e;
+  --color-border: #d6d8db;
+  --color-accent: #1f5fa8;
+  --color-accent-text: #ffffff;
+  --color-focus: #1f5fa8;
+
+  --color-pass: #1e6b3a;
+  --color-pass-bg: #e3f2e8;
+  --color-fail: #a1261d;
+  --color-fail-bg: #f8e3e1;
+  --color-na: #55595e;
+  --color-na-bg: #ececec;
+
+  --font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-size-base: 1rem;
+  --font-size-small: 0.875rem;
+  --font-size-lead: 1.125rem;
+  --font-size-h2: 1.25rem;
+  --font-size-h1: 1.75rem;
+  --line-height: 1.5;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+
+  --content-width: 48rem;
+  --status-width: 8rem;
+  --radius: 0.375rem;
+  --border-width: 1px;
+  --focus-width: 3px;
+  /* tokens:end */
+}
+
+/* 1. Design tokens: dark scheme, follows the operating system setting */
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* tokens:start */
+    --color-bg: #16181a;
+    --color-surface: #1f2225;
+    --color-text: #e8e9ea;
+    --color-text-muted: #a9adb2;
+    --color-border: #3a3e43;
+    --color-accent: #7fb2ec;
+    --color-accent-text: #0e1a29;
+    --color-focus: #7fb2ec;
+
+    --color-pass: #8fd6a6;
+    --color-pass-bg: #1d3526;
+    --color-fail: #f2a39c;
+    --color-fail-bg: #43201d;
+    --color-na: #c4c7cb;
+    --color-na-bg: #2d3034;
+    /* tokens:end */
+  }
+}
+
+/* 2. Rules: only var(--...) from here on */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body.page {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height);
+}
+
+a {
+  color: var(--color-accent);
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--border-width);
+}
+
+.skip-link {
+  position: absolute;
+  left: var(--space-3);
+  top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  border-radius: var(--radius);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+.site-header,
+.site-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface);
+}
+
+.site-header {
+  border-bottom: var(--border-width) solid var(--color-border);
+}
+
+.site-footer {
+  border-top: var(--border-width) solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-small);
+}
+
+.site-name {
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.site-nav {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.nav-link {
+  color: var(--color-accent);
+}
+
+.site-main {
+  flex: 1;
+  width: 100%;
+  max-width: var(--content-width);
+  margin: 0 auto;
+  padding: var(--space-5) var(--space-4);
+}
+
+.page-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-h1);
+  line-height: 1.2;
+}
+
+.section-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-h2);
+}
+
+.lead {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-lead);
+  color: var(--color-text-muted);
+}
+
+.footer-note {
+  margin: 0;
+}
+
+.quit-form {
+  margin: 0;
+}
+
+.card {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-top: var(--focus-width) solid var(--color-accent);
+  border-radius: var(--radius);
+}
+
+.button {
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  color: var(--color-accent-text);
+  background: var(--color-accent);
+  border: var(--border-width) solid var(--color-accent);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.button-quiet {
+  color: var(--color-accent);
+  background: transparent;
+}
+
+.status-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.status-item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.status {
+  display: inline-block;
+  min-width: var(--status-width);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+  font-size: var(--font-size-small);
+  font-weight: 600;
+  text-align: center;
+}
+
+.status-pass {
+  color: var(--color-pass);
+  background: var(--color-pass-bg);
+}
+
+.status-fail {
+  color: var(--color-fail);
+  background: var(--color-fail-bg);
+}
+
+.status-na {
+  color: var(--color-na);
+  background: var(--color-na-bg);
+}

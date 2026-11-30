@@ -1,0 +1,7 @@
+/* @import "commented.css"; is not matched */
+@import url("more.css");
+:root {
+  /* tokens:start */
+  --space: 1rem;
+  /* tokens:end */
+}

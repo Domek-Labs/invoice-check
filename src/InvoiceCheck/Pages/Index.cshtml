@@ -1,0 +1,18 @@
+@page
+@{
+    ViewData["Title"] = "Start";
+}
+<h1 class="page-title">Check an invoice</h1>
+<p class="lead">
+    invoice-check reads an invoice, lets a language model propose its fields and verifies every
+    value with deterministic rules before it is shown as valid.
+</p>
+
+<section class="card" aria-labelledby="states-heading">
+    <h2 id="states-heading" class="section-title">How results are shown</h2>
+    <ul class="status-list">
+        <li class="status-item"><span class="status status-pass">Pass</span> The value was checked and holds.</li>
+        <li class="status-item"><span class="status status-fail">Fail</span> The value was checked and does not hold.</li>
+        <li class="status-item"><span class="status status-na">Not applicable</span> The rule could not be applied to this invoice.</li>
+    </ul>
+</section>

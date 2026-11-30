@@ -5,7 +5,7 @@ work-issue:
   pr_base: dev
   commit_format: "conventional"
   syntax_check: "dotnet build --nologo -warnaserror"
-  smoke_test: "scripts/check-names.sh && scripts/check-language.sh && scripts/run-tests.sh"
+  smoke_test: "scripts/check-names.sh && scripts/check-language.sh && scripts/check-styles.sh && scripts/run-tests.sh"
   junit_xml_arg: "--junit {path}"
   deploy_command: ""
   linter: "dotnet format --verify-no-changes"
@@ -66,7 +66,7 @@ Non-goals: OCR for scans, mailbox or folder watching, accounting export, multi-u
 
 ## Architecture (short)
 
-- `src/InvoiceCheck` — ASP.NET Core app, self-hosted on `localhost` with a random free port; on start it opens the default browser. Published as a self-contained single-file executable per platform.
+- `src/InvoiceCheck` — ASP.NET Core app with Razor Pages, self-hosted on `http://127.0.0.1:0` (loopback only, a free port per start); on start it logs the URL and opens the default browser (`src/InvoiceCheck/Hosting/`, `docs/adr/0010-local-hosting-and-single-stylesheet.md`). Published as a self-contained single-file executable per platform.
 - `src/InvoiceCheck/Extraction` — PDF text extraction and the call to an OpenAI-compatible chat completions endpoint with a JSON schema for structured output; maps the answer to typed C# records.
 - `src/InvoiceCheck/Validation` — pure functions, one rule per class, no I/O; each returns a result with rule id, status (pass/fail/not applicable) and a human-readable reason.
 - `tests/InvoiceCheck.Tests` — xUnit; rules tested in isolation; extraction tested against a fake model client.
@@ -84,6 +84,7 @@ The model proposes, code decides. Nothing the model returns is shown as valid un
 - One validation rule per class implementing a common interface; rules hold no state.
 - No static access to configuration inside rules; everything they need comes in as parameters.
 - English for all identifiers, comments, UI text and docs.
+- One stylesheet: `src/InvoiceCheck/wwwroot/css/app.css` defines all styling. Colours and lengths are design tokens (custom properties) between `/* tokens:start */` and `/* tokens:end */`; every rule uses `var(--…)`. No `style` attributes, no `<style>` blocks, no other CSS file, no other stylesheet link, no `Layout = null` outside `_Layout.cshtml`. `scripts/check-styles.sh` enforces this (`docs/adr/0010-local-hosting-and-single-stylesheet.md`).
 
 ## Test Conventions
 
@@ -92,7 +93,8 @@ The model proposes, code decides. Nothing the model returns is shown as valid un
 - Extraction tests use a fake model client that returns recorded JSON; no test calls a real model.
 - An optional repeatability test (`Category=Live`, skipped by default) runs the same invoice ten times against the configured endpoint and asserts identical validated results.
 - Test invoices are synthetic and live in `tests/InvoiceCheck.Tests/Fixtures`.
-- Done means: build without warnings, all tests green, `scripts/check-names.sh` and `scripts/check-language.sh` green.
+- Done means: build without warnings, all tests green, `scripts/check-names.sh`, `scripts/check-language.sh` and `scripts/check-styles.sh` green.
+- Tests never open a browser: the in-memory test server reports no address, and tests that start Kestrel set `NO_BROWSER` or replace `IBrowserLauncher` with a fake.
 
 ## Known Gotchas
 
