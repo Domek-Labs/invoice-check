@@ -40,7 +40,44 @@ public class ExtractionPromptTests
         Assert.Contains("A quote supports exactly one field.", prompt, StringComparison.Ordinal);
         Assert.Contains("For a line item, quote its quantity, unit price and net amount from that item's own line.", prompt, StringComparison.Ordinal);
         Assert.Contains(
-            "Quote supplier values from the supplier's block and recipient values from the recipient's block, never from the other party's block.",
+            "Quote each party's values from where they are printed for that party: supplier values from the supplier's block or the supplier's footer, recipient values from the recipient's block, never from the other party's block.",
+            prompt,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Quote supplier values from the supplier's block and recipient values", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheLoadedPromptAsksForTheValueAsPrintedInTheQuote()
+    {
+        var prompt = ExtractionPrompts.ExtractInvoice;
+
+        Assert.Contains("the shortest exact passage of the invoice text that contains the value as printed.", prompt, StringComparison.Ordinal);
+        Assert.Contains("Amounts, quantities, rates and dates are converted only in `value` (rules 7 to 9), never in the quote.", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheLoadedPromptLetsOnlyFieldsOfDifferentKindsShareAPrinting()
+    {
+        // ADR 0014 rule 3: two values of the same kind need separate printings; rule 4: a line
+        // item's net amount stays on its item's line, so the example uses a single item's line.
+        var prompt = ExtractionPrompts.ExtractInvoice;
+
+        Assert.Contains("not a longer passage that also holds the values of other fields.", prompt, StringComparison.Ordinal);
+        Assert.Contains("Fields of different kinds may share the same printed text:", prompt, StringComparison.Ordinal);
+        Assert.Contains("the item's net amount and the net total may both quote that line.", prompt, StringComparison.Ordinal);
+        Assert.Contains(
+            "Two values of the same kind (the supplier's and the recipient's name, address, VAT ID or IBAN) never share one printing.",
+            prompt,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheLoadedPromptLetsAPartyQuoteItsIdentifiersFromTheFooter()
+    {
+        var prompt = ExtractionPrompts.ExtractInvoice;
+
+        Assert.Contains(
+            "A VAT ID or IBAN is often printed in the footer rather than in the address block; quote it from where it is printed.",
             prompt,
             StringComparison.Ordinal);
     }
