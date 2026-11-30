@@ -1,10 +1,11 @@
 namespace InvoiceCheck.Validation.Rules;
 
 /// <summary>
-/// Stable ids of the arithmetic and identifier rules. They are the public sort key of results
-/// (ADR 0003), so renaming one changes the result order.
+/// Stable ids of the arithmetic, identifier and mandatory-fields rules. They are the public sort
+/// key of results (ADR 0003), so renaming one changes the result order.
 /// Decision: docs/adr/0004-arithmetic-rules.md (arithmetic rules),
-/// docs/adr/0005-identifier-rules.md (identifier rules)
+/// docs/adr/0005-identifier-rules.md (identifier rules),
+/// docs/adr/0006-mandatory-fields-austrian-vat.md (mandatory-fields rule)
 /// </summary>
 public static class RuleIds
 {
@@ -28,4 +29,7 @@ public static class RuleIds
 
     /// <summary>IBANs of supplier and recipient: mod-97 checksum and EU/EEA country length.</summary>
     public const string Iban = "iban";
+
+    /// <summary>Mandatory invoice fields under § 11 of the Austrian VAT Act, full or small invoice.</summary>
+    public const string MandatoryFields = "mandatory-fields";
 }
