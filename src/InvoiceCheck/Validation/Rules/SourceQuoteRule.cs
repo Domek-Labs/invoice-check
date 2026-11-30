@@ -40,14 +40,21 @@ public sealed class SourceQuoteRule : IValidationRule
     /// <summary>Reason for a value that cannot be derived from its quote.</summary>
     public const string ValueMismatch = "value does not match its quote";
 
-    /// <summary>Longest accepted quote, in characters after normalisation (rule 1, ADR 0014).</summary>
+    /// <summary>
+    /// Longest accepted quote, in characters after normalisation (rule 1, ADR 0014). The
+    /// extraction prompt asks the model for this limit (<c>ExtractionPrompts</c>).
+    /// </summary>
     public const int MaxQuoteLength = 160;
 
-    /// <summary>Most raw source lines an accepted occurrence may span, blank lines included (rule 2, ADR 0014).</summary>
+    /// <summary>
+    /// Most raw source lines an accepted occurrence may span, blank lines included (rule 2,
+    /// ADR 0014). The extraction prompt asks the model for this limit (<c>ExtractionPrompts</c>).
+    /// </summary>
     public const int MaxQuoteLines = 3;
 
     /// <summary>Reason for a value none of whose quote occurrences lies within <see cref="MaxQuoteLines"/> lines.</summary>
-    public const string QuoteSpansTooManyLines = "quote spans more than 3 lines";
+    public static readonly string QuoteSpansTooManyLines =
+        string.Create(CultureInfo.InvariantCulture, $"quote spans more than {MaxQuoteLines} lines");
 
     // Printed currency forms and the ISO 4217 code each stands for. A currency value that is one
     // of these forms also matches a quote containing any other form of the same code
