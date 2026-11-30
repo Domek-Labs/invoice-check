@@ -319,6 +319,34 @@ public class OpenAiCompatibleClientTests
         Assert.DoesNotContain(logger.Lines, line => line.Contains(Key, StringComparison.Ordinal));
     }
 
+    // A base URL from configuration or environment can carry user info; the debug log line
+    // names scheme, host, port and path only. Decision: docs/adr/0013-session-settings-and-export.md
+    [Fact]
+    public async Task TheEndpointIsLoggedWithoutUserInfo()
+    {
+        var (client, handler, logger, _) = Create(Options("https://user-4711:pass-4711@llm.test/v1"));
+
+        await client.CompleteJsonAsync("s", "u", Schema, CancellationToken.None);
+
+        Assert.Single(handler.Requests);
+        var line = Assert.Single(logger.Lines, l => l.Contains("Calling model endpoint", StringComparison.Ordinal));
+        Assert.Contains("https://llm.test:443/v1/chat/completions", line, StringComparison.Ordinal);
+        Assert.All(logger.Lines, l =>
+        {
+            Assert.DoesNotContain("user-4711", l, StringComparison.Ordinal);
+            Assert.DoesNotContain("pass-4711", l, StringComparison.Ordinal);
+        });
+    }
+
+    [Theory]
+    [InlineData("https://user:pass@llm.test/v1/chat/completions", "https://llm.test:443/v1/chat/completions")]
+    [InlineData("http://llm.test:8080/chat/completions", "http://llm.test:8080/chat/completions")]
+    [InlineData("http://llm.test/api/chat/completions?token=abc#frag", "http://llm.test:80/api/chat/completions")]
+    public void LoggableEndpointKeepsSchemeHostPortAndPathOnly(string endpoint, string expected)
+    {
+        Assert.Equal(expected, OpenAiCompatibleClient.LoggableEndpoint(new Uri(endpoint)));
+    }
+
     [Fact]
     public async Task FakeModelClientReturnsRecordedAnswersInOrder()
     {

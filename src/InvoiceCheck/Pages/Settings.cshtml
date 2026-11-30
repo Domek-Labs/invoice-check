@@ -1,0 +1,112 @@
+@page
+@model InvoiceCheck.Pages.SettingsModel
+@*
+    The model endpoint settings. The API key is never rendered: the page says only whether a key
+    is set, and the key input is a plain password field that is always empty (no tag helper, no
+    model binding that could echo a posted value). Changes apply to the running session only.
+    Decision: docs/adr/0013-session-settings-and-export.md
+*@
+@{
+    ViewData["Title"] = "Settings";
+}
+<h1 class="page-title">Settings</h1>
+<p class="lead">The model endpoint invoice-check sends the invoice text to.</p>
+
+@if (Model.StatusMessage is not null)
+{
+    <div class="message @(Model.StatusIsError ? "message-error" : "message-success")" role="status">
+        <p class="message-text">@Model.StatusMessage</p>
+    </div>
+}
+
+@if (Model.Errors.Count > 0)
+{
+    <div class="message message-error" role="alert">
+        <p class="message-text">Nothing was changed. Please correct the marked fields.</p>
+    </div>
+}
+
+<section class="card" aria-labelledby="current-heading">
+    <h2 id="current-heading" class="section-title">In effect now</h2>
+    <dl class="facts">
+        <dt class="facts-term">Source</dt>
+        <dd class="facts-value">@(Model.IsOverridden ? "Session settings (this running app only)" : "Configuration")</dd>
+        <dt class="facts-term">API key</dt>
+        <dd class="facts-value" id="api-key-state">API key: @(Model.ApiKeySet ? "set" : "not set")</dd>
+    </dl>
+</section>
+
+<section class="card" aria-labelledby="edit-heading">
+    <h2 id="edit-heading" class="section-title">Change for this session</h2>
+    <form method="post" class="settings-form" novalidate>
+        <div class="form-field">
+            <label for="base-url" class="field-label">Base URL</label>
+            <input id="base-url" name="BaseUrl" type="url" class="text-input" value="@Model.BaseUrl" autocomplete="off" spellcheck="false">
+            <p class="field-hint">An absolute http or https URL; <code>chat/completions</code> is appended. No user name or password in the URL.</p>
+            @if (Model.Errors.TryGetValue(nameof(SettingsModel.BaseUrl), out var baseUrlError))
+            {
+                <p class="field-error" role="alert">@baseUrlError</p>
+            }
+        </div>
+        <div class="form-field">
+            <label for="model-name" class="field-label">Model</label>
+            <input id="model-name" name="ModelName" type="text" class="text-input" value="@Model.ModelName" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="form-field">
+            <label for="temperature" class="field-label">Temperature</label>
+            <input id="temperature" name="Temperature" type="text" inputmode="decimal" class="text-input text-input-short" value="@Model.Temperature" autocomplete="off">
+            <p class="field-hint">From 0 to 2, with a dot as decimal mark.</p>
+            @if (Model.Errors.TryGetValue(nameof(SettingsModel.Temperature), out var temperatureError))
+            {
+                <p class="field-error" role="alert">@temperatureError</p>
+            }
+        </div>
+        <div class="form-field">
+            <label for="timeout" class="field-label">Timeout in seconds</label>
+            <input id="timeout" name="TimeoutSeconds" type="text" inputmode="numeric" class="text-input text-input-short" value="@Model.TimeoutSeconds" autocomplete="off">
+            <p class="field-hint">From 1 to 600.</p>
+            @if (Model.Errors.TryGetValue(nameof(SettingsModel.TimeoutSeconds), out var timeoutError))
+            {
+                <p class="field-error" role="alert">@timeoutError</p>
+            }
+        </div>
+        <div class="form-field">
+            <label for="api-key" class="field-label">API key</label>
+            <input id="api-key" name="ApiKey" type="password" class="text-input" value="" autocomplete="new-password" spellcheck="false">
+            <p class="field-hint">Leave empty to keep the current key. The key is never shown.</p>
+            <label class="checkbox-label"><input name="ClearApiKey" type="checkbox" value="true"> Clear API key</label>
+        </div>
+        <div class="button-row">
+            <button type="submit" class="button">Save for this session</button>
+        </div>
+    </form>
+</section>
+
+<section class="card" aria-labelledby="actions-heading">
+    <h2 id="actions-heading" class="section-title">Check and reset</h2>
+    <div class="button-row">
+        <form method="post" asp-page-handler="Test" class="inline-form">
+            <button type="submit" class="button">Test connection</button>
+        </form>
+        <form method="post" asp-page-handler="Reset" class="inline-form">
+            <button type="submit" class="button button-quiet">Reset to configuration</button>
+        </form>
+    </div>
+    <p class="field-hint">Test connection sends one short request with the settings in effect now.</p>
+</section>
+
+<section class="card" aria-labelledby="persist-heading">
+    <h2 id="persist-heading" class="section-title">Changing the configuration permanently</h2>
+    <p>
+        Changes on this page are kept in memory only and are lost when the app stops. Nothing is
+        written to disk. To change the endpoint permanently, edit the <code>Model</code> section of
+    </p>
+    <p class="path"><code>@SettingsModel.ConfigurationFilePath</code></p>
+    <p>or set these environment variables, which win over the file:</p>
+    <ul class="plain-list">
+        @foreach (var variable in SettingsModel.EnvironmentVariables)
+        {
+            <li><code>@variable</code></li>
+        }
+    </ul>
+</section>

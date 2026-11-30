@@ -20,6 +20,11 @@ else
         Overall status: <span class="status status-badge @badge.CssClass">@badge.Label</span>
     </p>
     <p><a href="/">Check another invoice</a></p>
+    @* Downloads: docs/adr/0013-session-settings-and-export.md *@
+    <div class="button-row download-row">
+        <a class="button" href="/Result/@Model.Id?handler=Json" download>Download JSON</a>
+        <a class="button" href="/Result/@Model.Id?handler=Csv" download>Download CSV</a>
+    </div>
 
     @if (report.Status == ReportStatus.Unreadable)
     {
