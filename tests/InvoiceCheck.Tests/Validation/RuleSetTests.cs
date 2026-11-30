@@ -1,5 +1,6 @@
 using InvoiceCheck.Domain;
 using InvoiceCheck.Validation;
+using Microsoft.Extensions.Logging;
 
 namespace InvoiceCheck.Tests.Validation;
 
@@ -22,7 +23,7 @@ public class RuleSetTests
         }
     }
 
-    private sealed class ThrowingRule(string id) : IValidationRule
+    private sealed class ThrowingRule(string id, string message = "boom") : IValidationRule
     {
         public int Calls { get; private set; }
 
@@ -33,7 +34,26 @@ public class RuleSetTests
         public RuleResult Check(Invoice invoice, string sourceText)
         {
             Calls++;
-            throw new InvalidOperationException("boom");
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    private sealed record LogEntry(LogLevel Level, EventId EventId, string Message, Exception? Exception, IReadOnlyList<KeyValuePair<string, object?>> Properties);
+
+    /// <summary>Captures every log entry with its structured properties.</summary>
+    private sealed class CapturingLogger : ILogger<RuleSet>
+    {
+        public List<LogEntry> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var properties = state as IReadOnlyList<KeyValuePair<string, object?>> ?? [];
+            Entries.Add(new LogEntry(logLevel, eventId, formatter(state, exception), exception, [.. properties]));
         }
     }
 
@@ -80,7 +100,7 @@ public class RuleSetTests
     }
 
     [Fact]
-    public void ThrowingRuleYieldsFailNamingExceptionTypeAndRunContinues()
+    public void ThrowingRuleYieldsFailWithTheFixedReasonAndRunContinues()
     {
         var thrower = new ThrowingRule("a-throws");
         var after = new FixedRule("b-after");
@@ -92,11 +112,58 @@ public class RuleSetTests
         var failed = results[0];
         Assert.Equal("a-throws", failed.RuleId);
         Assert.Equal(RuleStatus.Fail, failed.Status);
-        Assert.Contains(nameof(InvalidOperationException), failed.Reason);
+        Assert.Equal(RuleSet.InternalErrorReason, failed.Reason);
         Assert.Equal(1, thrower.Calls);
         Assert.Equal("b-after", results[1].RuleId);
         Assert.Equal(RuleStatus.Pass, results[1].Status);
         Assert.Equal(1, after.Calls);
+    }
+
+    [Fact]
+    public void ThrowingRuleReasonNamesNeitherTheExceptionTypeNorItsMessage()
+    {
+        var set = new RuleSet([new ThrowingRule("a-throws", "secret-value-123")], new CapturingLogger());
+
+        var failed = Assert.Single(set.Run(EmptyInvoice, "source"));
+
+        Assert.Equal(RuleStatus.Fail, failed.Status);
+        Assert.Equal("The rule could not be completed (internal error).", failed.Reason);
+        Assert.DoesNotContain(nameof(InvalidOperationException), failed.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("Exception", failed.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("secret-value-123", failed.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThrowingRuleIsLoggedOnceAtErrorWithItsRuleIdAndException()
+    {
+        var logger = new CapturingLogger();
+        var set = new RuleSet([new FixedRule("a-passes"), new ThrowingRule("b-throws", "secret-value-123"), new FixedRule("c-passes")], logger);
+
+        set.Run(EmptyInvoice, "source");
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Error, entry.Level);
+        var exception = Assert.IsType<InvalidOperationException>(entry.Exception);
+        Assert.Equal("secret-value-123", exception.Message);
+        Assert.Contains(new KeyValuePair<string, object?>("RuleId", "b-throws"), entry.Properties);
+        Assert.Contains("b-throws", entry.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RulesThatDoNotThrowAreNotLogged()
+    {
+        var logger = new CapturingLogger();
+        var set = new RuleSet([new FixedRule("a"), new FixedRule("b", RuleStatus.Fail)], logger);
+
+        set.Run(EmptyInvoice, "source");
+
+        Assert.Empty(logger.Entries);
+    }
+
+    [Fact]
+    public void ANullLoggerIsRejected()
+    {
+        Assert.Throws<ArgumentNullException>(() => new RuleSet([new FixedRule("a")], null!));
     }
 
     [Fact]

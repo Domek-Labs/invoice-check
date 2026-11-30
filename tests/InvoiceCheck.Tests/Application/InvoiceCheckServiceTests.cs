@@ -342,7 +342,7 @@ public class InvoiceCheckServiceTests
         [
             RuleResult.ForFields("gross-total", RuleStatus.Fail, "gross wrong", ["GrossTotal"]),
             RuleResult.ForFields("mandatory-fields", RuleStatus.Fail, "currency missing", ["Currency", "TaxRate"]),
-            new RuleResult(RuleIds.SourceQuote, RuleStatus.Fail, "Rule threw InvalidOperationException: boom"),
+            new RuleResult(RuleIds.SourceQuote, RuleStatus.Fail, RuleSet.InternalErrorReason),
         ];
 
         var report = CheckReport.Checked(invoice, "Invoice A-1 10,00", results);

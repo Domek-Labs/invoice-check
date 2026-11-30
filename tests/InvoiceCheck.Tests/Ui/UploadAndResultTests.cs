@@ -151,8 +151,11 @@ public partial class UploadAndResultTests
         {
             Assert.Equal(("status-unchecked", "Not checked"), (r.StatusClass, r.StatusLabel));
             Assert.StartsWith("source-quote: Fail:", r.Reasons, StringComparison.Ordinal);
+            Assert.Contains(RuleSet.InternalErrorReason, r.Reasons, StringComparison.Ordinal);
         });
         Assert.Equal(("status-fail", "Not valid"), BadgeOf(html));
+        Assert.DoesNotContain("Exception", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("boom", html, StringComparison.Ordinal);
     }
 
     [Fact]

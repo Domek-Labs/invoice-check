@@ -13,9 +13,10 @@ builder.Configuration.AddInvoiceCheckEnvironmentVariables();
 builder.Services.AddModelClient(builder.Configuration);
 
 // The pipeline: PDF text, the model's proposal, every rule, the report. The rule set is built
-// once; rules hold no state. Decision: docs/adr/0011-extraction-pipeline.md
+// once; rules hold no state. A throwing rule is logged with its rule id and shown with a fixed
+// reason. Decisions: docs/adr/0011-extraction-pipeline.md, docs/adr/0015-rule-error-reason.md
 builder.Services.AddSingleton<PdfTextReader>();
-builder.Services.AddSingleton(DefaultRules.Create());
+builder.Services.AddSingleton(sp => new RuleSet(DefaultRules.Create().Rules, sp.GetRequiredService<ILogger<RuleSet>>()));
 builder.Services.AddTransient<InvoiceExtractor>();
 builder.Services.AddTransient<InvoiceCheckService>();
 
