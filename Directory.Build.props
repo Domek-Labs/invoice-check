@@ -1,5 +1,6 @@
 <Project>
   <!-- Shared build settings for every project. The stack is pinned here: C# on .NET 10. -->
+  <!-- Decision: docs/adr/0001-pinned-stack-csharp-dotnet10.md -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>

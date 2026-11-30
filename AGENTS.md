@@ -28,7 +28,8 @@ work-issue:
     - "Synthetic test data only: every invoice in tests is invented; no real invoice, supplier, IBAN or VAT ID of a real business"
     - "The model never has the last word: every extracted value passes a deterministic check in code before it is shown as valid"
     - "English only: UI, code, comments, docs, commit messages"
-    - "C# on .NET 10 only; no other programming language except the HTML, CSS and JavaScript the UI needs, all under src/InvoiceCheck/wwwroot or Razor views; scripts/check-language.sh must pass"
+    # Pinned stack: see docs/adr/0001-pinned-stack-csharp-dotnet10.md
+    - "C# on .NET 10 only; no other programming language except Razor views, the CSS and JavaScript the UI needs under src/InvoiceCheck/wwwroot, shell scripts under scripts/ and test fixtures; scripts/check-language.sh must pass"
   default_oos:
     - "OCR for scanned invoices without a text layer"
     - "Reading invoices from mailboxes or folders automatically"
@@ -78,6 +79,7 @@ The model proposes, code decides. Nothing the model returns is shown as valid un
 ## Code Style
 
 - C# with nullable reference types enabled, warnings as errors, file-scoped namespaces, records for data.
+- The stack is pinned to C# on .NET 10 (`Directory.Build.props`, `Directory.Build.targets`, `scripts/check-language.sh`); the decision is recorded in `docs/adr/0001-pinned-stack-csharp-dotnet10.md`.
 - One validation rule per class implementing a common interface; rules hold no state.
 - No static access to configuration inside rules; everything they need comes in as parameters.
 - English for all identifiers, comments, UI text and docs.

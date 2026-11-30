@@ -2,6 +2,7 @@
 # Fails when a tracked file is written in a language outside the pinned stack (C# on .NET 10).
 # Allowed: C#, project and solution files, JSON, Razor views, Markdown, the UI's CSS/JS under
 # src/InvoiceCheck/wwwroot/, shell scripts under scripts/, repo config files, test fixtures.
+# Decision: docs/adr/0001-pinned-stack-csharp-dotnet10.md
 # Prints every offending path; exit 1 on any, exit 0 otherwise.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
