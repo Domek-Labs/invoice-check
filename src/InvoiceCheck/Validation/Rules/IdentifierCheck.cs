@@ -37,7 +37,8 @@ internal readonly record struct PartyCheck(PartyOutcome Outcome, string Detail)
 /// Shared by <see cref="VatIdRule"/> and <see cref="IbanRule"/>: normalisation of an extracted
 /// identifier, and the combination of the supplier's and the recipient's outcome into one
 /// <see cref="RuleResult"/>.
-/// Decision: docs/adr/0005-identifier-rules.md
+/// Decision: docs/adr/0005-identifier-rules.md,
+/// docs/adr/0007-model-proposes-code-decides.md (<c>Fields</c>)
 /// </summary>
 internal static class IdentifierCheck
 {
@@ -68,8 +69,8 @@ internal static class IdentifierCheck
     }
 
     /// <summary>
-    /// Any party fails → Fail: the reason lists every failing party, <c>Field</c> names the first
-    /// one (supplier before recipient). Otherwise at least one party passed → Pass: the reason
+    /// Any party fails → Fail: the reason and <c>Fields</c> list every failing party, <c>Field</c>
+    /// names the first one (supplier before recipient). Otherwise at least one party passed → Pass: the reason
     /// lists every party. Otherwise (missing or not applicable only) → NotApplicable: the reason
     /// lists every party.
     /// </summary>
@@ -80,7 +81,7 @@ internal static class IdentifierCheck
         var failures = parties.Where(p => p.Check.Outcome == PartyOutcome.Fail).ToArray();
         if (failures.Length > 0)
         {
-            return new RuleResult(ruleId, RuleStatus.Fail, Describe(failures), failures[0].Field);
+            return RuleResult.ForFields(ruleId, RuleStatus.Fail, Describe(failures), [.. failures.Select(p => p.Field)]);
         }
 
         return parties.Any(p => p.Check.Outcome == PartyOutcome.Pass)

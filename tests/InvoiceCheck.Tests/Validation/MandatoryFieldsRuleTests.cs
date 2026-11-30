@@ -138,6 +138,7 @@ public class MandatoryFieldsRuleTests
         Assert.Equal(RuleStatus.Pass, result.Status);
         Assert.StartsWith("full invoice", result.Reason, StringComparison.Ordinal);
         Assert.Null(result.Field);
+        Assert.Empty(result.Fields);
     }
 
     // Every mandatory field of a full invoice above EUR 10,000, in table order.
@@ -183,6 +184,7 @@ public class MandatoryFieldsRuleTests
 
         Assert.Equal(RuleStatus.Fail, result.Status);
         Assert.Equal("Supplier.VatId", result.Field);
+        Assert.Equal(["Supplier.VatId", "LineItems[2].Quantity", "TaxBreakdown[1].Tax"], result.Fields);
         Assert.Equal("full invoice (gross total 1200.00): missing: Supplier.VatId, LineItems[2].Quantity, TaxBreakdown[1].Tax.", result.Reason);
     }
 
@@ -237,6 +239,9 @@ public class MandatoryFieldsRuleTests
             + "Supplier.Name, Supplier.Address, Recipient.Name, Recipient.Address, Supplier.VatId, IssueDate, Number, LineItems, TaxBreakdown.",
             result.Reason);
         Assert.Equal("Supplier.Name", result.Field);
+        Assert.Equal(
+            ["Supplier.Name", "Supplier.Address", "Recipient.Name", "Recipient.Address", "Supplier.VatId", "IssueDate", "Number", "LineItems", "TaxBreakdown"],
+            result.Fields);
     }
 
     // ---- gross total missing -------------------------------------------------------------
@@ -296,6 +301,7 @@ public class MandatoryFieldsRuleTests
 
         Assert.Equal(RuleStatus.Fail, result.Status);
         Assert.Equal(MandatoryFieldsRule.TaxRateField, result.Field);
+        Assert.Equal([MandatoryFieldsRule.TaxRateField], result.Fields);
         Assert.Equal("small invoice (gross total 120.00): missing: TaxRate.", result.Reason);
     }
 

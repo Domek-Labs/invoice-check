@@ -157,6 +157,53 @@ public class RuleSetTests
     }
 
     [Fact]
+    public void FieldsDefaultsToOneSharedEmptyListSoDefaultResultsStayEqual()
+    {
+        var first = new RuleResult("r", RuleStatus.Fail, "bad", "GrossTotal");
+        var second = new RuleResult("r", RuleStatus.Fail, "bad", "GrossTotal");
+
+        Assert.Empty(first.Fields);
+        Assert.Same(first.Fields, second.Fields);
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void ForFieldsSetsFieldToTheFirstAndCopiesTheList()
+    {
+        var paths = new List<string> { "LineItems[2].NetAmount", "LineItems[5].NetAmount" };
+
+        var result = RuleResult.ForFields("r", RuleStatus.Fail, "bad", paths);
+        paths.Add("changed later");
+
+        Assert.Equal("LineItems[2].NetAmount", result.Field);
+        Assert.Equal(["LineItems[2].NetAmount", "LineItems[5].NetAmount"], result.Fields);
+
+        var none = RuleResult.ForFields("r", RuleStatus.Pass, "ok", []);
+        Assert.Null(none.Field);
+        Assert.Empty(none.Fields);
+    }
+
+    [Fact]
+    public void RuleSetPassesFieldsThrough()
+    {
+        var rule = new FieldsRule();
+
+        var result = Assert.Single(new RuleSet([rule]).Run(EmptyInvoice, "source"));
+
+        Assert.Equal(["A", "B"], result.Fields);
+        Assert.Equal("A", result.Field);
+    }
+
+    private sealed class FieldsRule : IValidationRule
+    {
+        public string Id => "fields";
+
+        public string Description => "Fails on two fields.";
+
+        public RuleResult Check(Invoice invoice, string sourceText) => RuleResult.ForFields(Id, RuleStatus.Fail, "two", ["A", "B"]);
+    }
+
+    [Fact]
     public void RuleContractTakesOnlyInvoiceAndSourceText()
     {
         var methods = typeof(IValidationRule).GetMethods().Where(m => !m.IsSpecialName).ToArray();

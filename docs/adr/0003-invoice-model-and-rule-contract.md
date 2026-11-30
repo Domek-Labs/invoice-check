@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #2
 
+See also: `docs/adr/0007-model-proposes-code-decides.md` — amends the result contract with `RuleResult.Fields` (every field path a result concerns).
+
 ## Context
 
 Extraction and every validation rule need one shared shape for an invoice and one contract for a check. Later rules compare amounts and rates and look up source quotes, so the field types, the representation of missing values, the unit of a tax rate and the run order of rules have to be fixed before the first rule is written.

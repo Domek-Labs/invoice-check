@@ -21,8 +21,9 @@ The stack is fixed to C# on .NET 10 (see `docs/adr/0001-pinned-stack-csharp-dotn
 
 - `src/InvoiceCheck/Domain/` holds the invoice records (`Invoice`, `Party`, `LineItem`, `TaxLine`). Every extracted value is an `Extracted<T>`: the value (or `null` when missing) and the quote from the invoice text it came from. Optional fields default to `Extracted<T>.Missing`; money and rates are `decimal`, a tax rate is a percentage (`19` = 19 %).
 - `src/InvoiceCheck/Validation/` holds the rule contract: a rule implements `IValidationRule` (`Id`, `Description`, `Check(Invoice, string sourceText)`) and returns a `RuleResult` (`Pass`, `Fail` or `NotApplicable` with an English reason). `RuleSet` runs every rule once and returns the results ordered by rule id; duplicate ids are rejected, and a rule that throws becomes a `Fail` naming the exception type.
+- A result names the field it is about in `Field`, and every field it concerns in `Fields` (empty by default; when not empty, `Fields[0]` equals `Field`). Rules that can name several fields — `line-item-amount`, `tax-per-rate`, `vat-id`, `iban`, `mandatory-fields`, `source-quote` — list every offending path in `Fields` on `Fail`; the single-field rules `net-total`, `tax-total` and `gross-total` set only `Field`, so a consumer falls back to `Field` when `Fields` is empty.
 
-Decision: `docs/adr/0003-invoice-model-and-rule-contract.md`.
+Decision: `docs/adr/0003-invoice-model-and-rule-contract.md`; `Fields`: `docs/adr/0007-model-proposes-code-decides.md`.
 
 ## Arithmetic rules
 
@@ -68,6 +69,25 @@ The rule returns one result: `Fail` lists every missing field path in a fixed or
 Not checked, because the model has no field for it: date of supply or service period, the notes for reverse charge and tax exemptions, and the sequence of invoice numbers across invoices. This is not legal advice. The rule is not yet registered in a running rule set.
 
 Decision: `docs/adr/0006-mandatory-fields-austrian-vat.md`.
+
+## Source-quote rule
+
+The model proposes, code decides: every extracted value must carry a quote from the invoice text, and the rule `source-quote` (`src/InvoiceCheck/Validation/Rules/SourceQuoteRule.cs`) checks it. For each value that is present (a `null`, empty or whitespace-only value counts as missing and is skipped), in a fixed order from `Number` to `GrossTotal`:
+
+1. no quote, or an empty or blank one → `quote missing`;
+2. the quote does not occur in the text → `quote not found in document`;
+3. the value cannot be derived from the quote → `value does not match its quote`.
+
+Text and quote are normalised alike by `TextNormalizer` before the comparison: Unicode NFKC, whitespace runs (including line breaks and non-breaking spaces) become one space, dashes and the minus sign become `-`, typographic quotes become straight ones; case is kept. Nothing looser is accepted.
+
+- **Numbers:** every number in the quote is a candidate. German and English formats are both read (`1.234,56`, `1,234.56`, `1 234,56`); a single separator followed by exactly three digits (`1,234`) is read both ways. Currency symbols, codes and `%` around a number are ignored. The current culture is never used.
+- **Dates:** `d.M.yyyy`, `yyyy-MM-dd` and `d/M/yyyy`.
+- **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches.
+- **Currency:** a fixed table maps `€`, `$`, `£` and `Fr.` to `EUR`, `USD`, `GBP` and `CHF`, so the value `EUR` matches the quote `€ 120,00`; any other currency must appear literally.
+
+One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted. The rule is not yet registered in a running rule set.
+
+Decision: `docs/adr/0007-model-proposes-code-decides.md`.
 
 ## Tests
 
