@@ -116,6 +116,60 @@ public class OpenAiCompatibleClientTests
         Assert.Equal(new Uri("https://llm.test/v1/chat/completions"), handler.Requests[0].Uri);
     }
 
+    // The trailing slash is added to the path component, then "chat/completions" is joined as a
+    // relative URI. Decision: docs/adr/0016-base-url-shape.md
+    [Theory]
+    [InlineData("https://llm.test", "https://llm.test/chat/completions")]
+    [InlineData("https://llm.test/", "https://llm.test/chat/completions")]
+    [InlineData("http://llm.test:8080/api/v1", "http://llm.test:8080/api/v1/chat/completions")]
+    [InlineData("  https://llm.test/a/b  ", "https://llm.test/a/b/chat/completions")]
+    [InlineData("https://llm.test/v%201", "https://llm.test/v%201/chat/completions")]
+    public async Task TheRequestAddressIsTheBasePathJoinedWithChatCompletions(string baseUrl, string expected)
+    {
+        var (client, handler, _, _) = Create(Options(baseUrl));
+
+        await client.CompleteJsonAsync("s", "u", Schema, CancellationToken.None);
+
+        Assert.Equal(expected, Assert.Single(handler.Requests).Uri!.AbsoluteUri);
+    }
+
+    // A base URL carries no query and no fragment; the raw string is checked, so a bare '?' or '#'
+    // counts too. The message names the key and never repeats the URL.
+    // Decision: docs/adr/0016-base-url-shape.md
+    [Theory]
+    [InlineData("https://llm.test/v1?x=1")]
+    [InlineData("https://llm.test/v1#f")]
+    [InlineData("https://llm.test/v1?")]
+    [InlineData("https://llm.test/v1#")]
+    [InlineData("https://llm.test/v1/?x=1")]
+    [InlineData("https://usr-4711:pw-4711@llm.test/v1?x=1")]
+    public async Task ABaseUrlWithQueryOrFragmentRaisesAConfigurationErrorBeforeAnyRequest(string baseUrl)
+    {
+        var (client, handler, logger, _) = Create(Options(baseUrl));
+
+        var ex = await Assert.ThrowsAsync<ModelConfigurationException>(
+            () => client.CompleteJsonAsync("s", "u", Schema, CancellationToken.None));
+
+        Assert.Equal(OpenAiCompatibleClient.BaseUrlQueryOrFragmentMessage, ex.Message);
+        Assert.StartsWith("Model:BaseUrl ", ex.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("llm.test", ex.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("4711", ex.ToString(), StringComparison.Ordinal);
+        Assert.Empty(handler.Requests);
+        Assert.Empty(logger.Lines);
+    }
+
+    [Theory]
+    [InlineData("https://llm.test/v1", false)]
+    [InlineData("https://llm.test/v1?x=1", true)]
+    [InlineData("https://llm.test/v1#f", true)]
+    [InlineData("https://llm.test/v1?", true)]
+    [InlineData("https://llm.test/v1#", true)]
+    [InlineData("https://llm.test/v%3F1", false)]
+    public void HasQueryOrFragmentChecksTheRawString(string baseUrl, bool expected)
+    {
+        Assert.Equal(expected, OpenAiCompatibleClient.HasQueryOrFragment(baseUrl));
+    }
+
     [Fact]
     public async Task EmptyApiKeySendsNoAuthorizationHeader()
     {

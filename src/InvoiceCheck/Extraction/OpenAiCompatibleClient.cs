@@ -11,7 +11,8 @@ namespace InvoiceCheck.Extraction;
 /// <see cref="IModelOptionsProvider"/> on every call. The API key is sent only as a bearer token;
 /// it never appears in an exception message or a log line, and neither does the response body.
 /// The endpoint is logged without user info (<see cref="LoggableEndpoint"/>).
-/// Decision: docs/adr/0009-model-endpoint-client.md, docs/adr/0013-session-settings-and-export.md
+/// Decision: docs/adr/0009-model-endpoint-client.md, docs/adr/0013-session-settings-and-export.md,
+/// docs/adr/0016-base-url-shape.md
 /// </summary>
 public sealed class OpenAiCompatibleClient(
     HttpClient http,
@@ -20,6 +21,25 @@ public sealed class OpenAiCompatibleClient(
 {
     /// <summary>The <c>json_schema.name</c> sent with every request.</summary>
     public const string SchemaName = "invoice";
+
+    /// <summary>Configuration error for a base URL that is not an absolute http or https URL.</summary>
+    public const string BaseUrlNotAbsoluteMessage = "Model:BaseUrl is not an absolute http or https URL";
+
+    /// <summary>
+    /// Configuration error for a base URL with a query or fragment. It never repeats the URL, which
+    /// may carry credentials. Decision: docs/adr/0016-base-url-shape.md
+    /// </summary>
+    public const string BaseUrlQueryOrFragmentMessage = "Model:BaseUrl must not contain a query or fragment ('?' or '#')";
+
+    /// <summary>
+    /// True when <paramref name="baseUrl"/> contains <c>?</c> or <c>#</c> anywhere in the raw string,
+    /// so an empty query or fragment counts too. Decision: docs/adr/0016-base-url-shape.md
+    /// </summary>
+    public static bool HasQueryOrFragment(string baseUrl)
+    {
+        ArgumentNullException.ThrowIfNull(baseUrl);
+        return baseUrl.AsSpan().IndexOfAny('?', '#') >= 0;
+    }
 
     /// <inheritdoc />
     public async Task<string> CompleteJsonAsync(string systemPrompt, string userPrompt, string jsonSchema, CancellationToken ct)
@@ -129,16 +149,28 @@ public sealed class OpenAiCompatibleClient(
             throw new ModelConfigurationException(ModelConfigurationException.NotSetMessage("Model:Model"));
         }
 
+        // A base URL is scheme://host[:port]/path: the raw string is checked for '?' and '#', so a
+        // bare '?' or '#' (empty query or fragment, invisible on the parsed Uri) is rejected too.
+        // Decision: docs/adr/0016-base-url-shape.md
         var baseUrl = options.BaseUrl.Trim();
-        if (!baseUrl.EndsWith('/'))
-        {
-            baseUrl += "/";
-        }
-
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri)
             || (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
         {
-            throw new ModelConfigurationException("Model:BaseUrl is not an absolute http or https URL");
+            throw new ModelConfigurationException(BaseUrlNotAbsoluteMessage);
+        }
+
+        if (HasQueryOrFragment(baseUrl))
+        {
+            throw new ModelConfigurationException(BaseUrlQueryOrFragmentMessage);
+        }
+
+        // The relative reference "chat/completions" replaces the last path segment unless the path
+        // ends with '/', so the slash is added to the path component, never to the raw string.
+        if (!baseUri.AbsolutePath.EndsWith('/'))
+        {
+            baseUri = new Uri(baseUri.GetComponents(
+                UriComponents.Scheme | UriComponents.UserInfo | UriComponents.Host | UriComponents.Port | UriComponents.Path,
+                UriFormat.UriEscaped) + "/");
         }
 
         return new Uri(baseUri, "chat/completions");

@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #12
 
+Amended by: `docs/adr/0016-base-url-shape.md` (#30): the form also rejects a base URL with a query or fragment; the saving rule below is kept, and a kept configured URL with a query fails at call time.
+
 ## Context
 
 The model endpoint is set by configuration only (ADR 0009). The user must see which endpoint is in use and be able to point the tool at another one without editing files, and the checked values must be usable outside the tool. Four things have to be decided: how a change made in the UI reaches the next model call and how it is undone, how the API key is handled on a page that edits it, what the two download formats look like byte for byte, and how a CSV opened in a spreadsheet tool is kept from running cell content as a formula.
@@ -28,7 +30,7 @@ The form is antiforgery-protected (every Razor Pages POST). Validation, all fiel
 
 | Field | Rule |
 |---|---|
-| Base URL | absolute `http` or `https` URI (`Uri.TryCreate`, `UriKind.Absolute`), trimmed; **no user info** (`user:pass@`) |
+| Base URL | absolute `http` or `https` URI (`Uri.TryCreate`, `UriKind.Absolute`), trimmed; **no user info** (`user:pass@`); **no query or fragment** (`?` or `#`, since ADR 0016; user info is reported first) |
 | Model | free text, trimmed (an empty model is reported at call time, ADR 0009) |
 | Temperature | `double.TryParse` with `NumberStyles.AllowDecimalPoint` and the invariant culture, 0–2 inclusive (`0,5` is rejected, so the meaning never depends on the browser's culture) |
 | Timeout | `int.TryParse` with `NumberStyles.None`, 1–600 inclusive |
@@ -48,7 +50,7 @@ Invalid input re-renders the form with HTTP 400 and the messages, keeps what was
 
 A base URL with user info is rejected by the form, so credentials typed into the UI never become the endpoint. A base URL from `appsettings.json` or an environment variable is not validated by the form and can still carry user info. For that case the client's `Debug` log line no longer writes the endpoint as is: `OpenAiCompatibleClient.LoggableEndpoint` keeps scheme, host, port (only when it is not the scheme's default) and path only (`Uri.GetComponents(Scheme | Host | Port | Path)`); user info, query and fragment are dropped. The request itself still goes to the configured URI unchanged.
 
-The Settings page uses the same redaction (operator decision on #12): it never shows the user info or the query of a base URL. `SettingsModel.DisplayBaseUrl` renders the base URL in effect, and the re-rendered input of an invalid save, as `scheme://host[:port]/path` by calling `LoggableEndpoint`; there is no second copy of the redaction. Saving rule: when the posted base URL equals the redacted display of the current one, the current URL is kept, including the user info or query the page did not show. So a save that changes only the model, temperature, timeout or key never drops or overwrites a configured URL that carries credentials. A base URL the user edits replaces the current one and goes through the form validation (no user info). Alternatives: showing the configured URL as is (puts a credential into the page and makes it impossible to save other fields, because the form rejects the pre-filled user info); a separate hidden field carrying the original (would put the credential into the page source).
+The Settings page uses the same redaction (operator decision on #12): it never shows the user info or the query of a base URL. `SettingsModel.DisplayBaseUrl` renders the base URL in effect, and the re-rendered input of an invalid save, as `scheme://host[:port]/path` by calling `LoggableEndpoint`; there is no second copy of the redaction. Saving rule: when the posted base URL equals the redacted display of the current one, the current URL is kept, including the user info or query the page did not show. So a save that changes only the model, temperature, timeout or key never drops or overwrites a configured URL that carries credentials. A base URL the user edits replaces the current one and goes through the form validation (no user info; since ADR 0016 no query or fragment either). Amendment (ADR 0016): the rule is kept for a configured URL with a query; such a URL fails at call time with `Model:BaseUrl must not contain a query or fragment ('?' or '#')`, which never repeats the URL, so **Test connection** shows the problem without showing the query. Alternatives: showing the configured URL as is (puts a credential into the page and makes it impossible to save other fields, because the form rejects the pre-filled user info); a separate hidden field carrying the original (would put the credential into the page source).
 
 ### Downloads
 
