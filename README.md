@@ -15,7 +15,7 @@ scripts/check-names.sh
 scripts/check-language.sh
 ```
 
-The stack is fixed to C# on .NET 10: `Directory.Build.props` sets the target framework and compiler strictness for every project, `Directory.Build.targets` fails the build if a project overrides it, and `scripts/check-language.sh` rejects files in any other language.
+The stack is fixed to C# on .NET 10 (see `docs/adr/0001-pinned-stack-csharp-dotnet10.md`): `Directory.Build.props` sets the target framework and compiler strictness for every project, `Directory.Build.targets` fails the build if a project overrides it, and `scripts/check-language.sh` rejects files in any other language.
 
 ## For Contributors / AI Agents
 
