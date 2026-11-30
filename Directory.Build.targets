@@ -1,0 +1,7 @@
+<Project>
+  <!-- Fails the build if any project overrides the pinned target framework. -->
+  <Target Name="EnforcePinnedTargetFramework" BeforeTargets="Build">
+    <Error Condition="'$(TargetFramework)' != 'net10.0'"
+           Text="Project $(MSBuildProjectName) targets '$(TargetFramework)'; only net10.0 is allowed (see Directory.Build.props)." />
+  </Target>
+</Project>

@@ -4,6 +4,19 @@ Reads an invoice, lets a language model extract the fields, and verifies every v
 
 Status: in development.
 
+## Build
+
+Prerequisites: .NET SDK 10.0 (pinned in `global.json`) with the ASP.NET Core runtime.
+
+```bash
+dotnet build --nologo -warnaserror
+dotnet test --nologo
+scripts/check-names.sh
+scripts/check-language.sh
+```
+
+The stack is fixed to C# on .NET 10: `Directory.Build.props` sets the target framework and compiler strictness for every project, `Directory.Build.targets` fails the build if a project overrides it, and `scripts/check-language.sh` rejects files in any other language.
+
 ## For Contributors / AI Agents
 
 This repo uses `AGENTS.md` as the standards spec for AI-assisted
