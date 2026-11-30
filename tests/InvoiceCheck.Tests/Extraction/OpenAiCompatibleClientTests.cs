@@ -330,7 +330,7 @@ public class OpenAiCompatibleClientTests
 
         Assert.Single(handler.Requests);
         var line = Assert.Single(logger.Lines, l => l.Contains("Calling model endpoint", StringComparison.Ordinal));
-        Assert.Contains("https://llm.test:443/v1/chat/completions", line, StringComparison.Ordinal);
+        Assert.Contains("https://llm.test/v1/chat/completions", line, StringComparison.Ordinal);
         Assert.All(logger.Lines, l =>
         {
             Assert.DoesNotContain("user-4711", l, StringComparison.Ordinal);
@@ -339,9 +339,9 @@ public class OpenAiCompatibleClientTests
     }
 
     [Theory]
-    [InlineData("https://user:pass@llm.test/v1/chat/completions", "https://llm.test:443/v1/chat/completions")]
+    [InlineData("https://user:pass@llm.test/v1/chat/completions", "https://llm.test/v1/chat/completions")]
     [InlineData("http://llm.test:8080/chat/completions", "http://llm.test:8080/chat/completions")]
-    [InlineData("http://llm.test/api/chat/completions?token=abc#frag", "http://llm.test:80/api/chat/completions")]
+    [InlineData("http://llm.test/api/chat/completions?token=abc#frag", "http://llm.test/api/chat/completions")]
     public void LoggableEndpointKeepsSchemeHostPortAndPathOnly(string endpoint, string expected)
     {
         Assert.Equal(expected, OpenAiCompatibleClient.LoggableEndpoint(new Uri(endpoint)));

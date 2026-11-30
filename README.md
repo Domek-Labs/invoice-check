@@ -200,7 +200,7 @@ Decision: `docs/adr/0012-upload-and-result-view.md`.
 
 ## Settings and downloads
 
-**Settings** (`/Settings`, linked in the header of every page) shows the model endpoint in effect: whether it comes from the configuration or from this session, base URL, model, temperature, timeout, and `API key: set` or `API key: not set`. The key itself is never shown, not even after saving.
+**Settings** (`/Settings`, linked in the header of every page) shows the model endpoint in effect: whether it comes from the configuration or from this session, base URL, model, temperature, timeout, and `API key: set` or `API key: not set`. The key itself is never shown, not even after saving. The base URL is shown as `scheme://host[:port]/path`: a user name, password or query in a configured base URL never appears on the page. Saving with that shown URL unchanged keeps the configured URL as it is, credentials included; an edited URL replaces it.
 
 - **Change for this session.** Edit base URL, model, temperature, timeout or key and press **Save for this session**; the next model call uses the new values. The base URL must be an absolute `http` or `https` URL without user name or password, the temperature a number from 0 to 2 with a dot as decimal mark, the timeout 1 to 600 seconds. Invalid input shows a message per field and changes nothing. An empty key field keeps the current key; **Clear API key** removes it.
 - **Not written to disk.** Changes are kept in memory only and are gone after a restart. **Reset to configuration** drops them at once. To change the endpoint permanently, edit the `Model` section of the `appsettings.json` next to the executable (the page shows its full path) or set the `INVOICECHECK_MODEL__*` variables (see "Model endpoint").

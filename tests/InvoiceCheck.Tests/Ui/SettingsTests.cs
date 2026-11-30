@@ -163,6 +163,9 @@ public partial class SettingsTests
     [InlineData(null, "3", SettingsModel.TemperatureInvalidMessage)]
     [InlineData(null, "-0.1", SettingsModel.TemperatureInvalidMessage)]
     [InlineData(null, "0,5", SettingsModel.TemperatureInvalidMessage)]
+    [InlineData(null, "NaN", SettingsModel.TemperatureInvalidMessage)]
+    [InlineData(null, "Infinity", SettingsModel.TemperatureInvalidMessage)]
+    [InlineData(null, "-Infinity", SettingsModel.TemperatureInvalidMessage)]
     public async Task InvalidInputReRendersWithAMessageAndChangesNothing(string? baseUrl, string? temperature, string message)
     {
         using var app = new SettingsApp();
@@ -184,6 +187,9 @@ public partial class SettingsTests
     [InlineData("0")]
     [InlineData("601")]
     [InlineData("ten")]
+    [InlineData("NaN")]
+    [InlineData("Infinity")]
+    [InlineData("-Infinity")]
     public async Task AnInvalidTimeoutIsRejected(string timeout)
     {
         using var app = new SettingsApp();
@@ -248,6 +254,84 @@ public partial class SettingsTests
         Assert.Same(configured, app.Options.Configured);
         Assert.Equal(ConfiguredBaseUrl, configured.BaseUrl);
         Assert.Equal(Sentinel, configured.ApiKey);
+    }
+
+    [Fact]
+    public void TheOverrideIsACopyOfTheObjectPassedIn()
+    {
+        using var app = new SettingsApp();
+        var session = new ModelOptions { BaseUrl = "https://session.test/v2", Model = "session-model", Temperature = 0.5, TimeoutSeconds = 30 };
+
+        app.Options.SetOverride(session);
+        session.BaseUrl = "https://mutated.test/v9";
+        session.Model = "mutated-model";
+        session.Temperature = 1.5;
+        session.TimeoutSeconds = 7;
+
+        Assert.NotSame(session, app.Options.Current);
+        Assert.Equal("https://session.test/v2", app.Options.Current.BaseUrl);
+        Assert.Equal("session-model", app.Options.Current.Model);
+        Assert.Equal(0.5, app.Options.Current.Temperature);
+        Assert.Equal(30, app.Options.Current.TimeoutSeconds);
+    }
+
+    // ---- a configured base URL with credentials ------------------------------------------------
+
+    // Operator decision on #12: the page shows a configured base URL as scheme://host[:port]/path,
+    // the same redaction as the log. Decision: docs/adr/0013-session-settings-and-export.md
+    private const string ConfiguredWithCredentials = "https://usr-4711:pw-4711@configured.test/v1?tok=q-4711";
+
+    [Fact]
+    public async Task AConfiguredBaseUrlIsShownWithoutUserInfoOrQueryInEveryPageState()
+    {
+        using var app = new SettingsApp(baseUrl: ConfiguredWithCredentials);
+        using var client = app.Client();
+
+        var pages = new List<string>
+        {
+            await client.GetStringAsync("/Settings"),
+            await (await Post(client, "/Settings?handler=Test", [])).Content.ReadAsStringAsync(),
+            await (await Post(client, "/Settings?handler=Reset", [])).Content.ReadAsStringAsync(),
+            await (await Post(client, "/Settings", ValidForm(temperature: "3"))).Content.ReadAsStringAsync(),
+            await (await Post(client, "/Settings", ValidForm(baseUrl: ConfiguredWithCredentials))).Content.ReadAsStringAsync(),
+        };
+
+        Assert.Contains("value=\"https://configured.test/v1\"", WebUtility.HtmlDecode(pages[0]), StringComparison.Ordinal);
+        Assert.All(pages.Select(WebUtility.HtmlDecode), html =>
+        {
+            Assert.DoesNotContain("usr-4711", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("pw-4711", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("q-4711", html, StringComparison.Ordinal);
+            Assert.DoesNotContain("tok=", html, StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public async Task SavingTheRedactedBaseUrlUnchangedKeepsTheConfiguredOne()
+    {
+        using var app = new SettingsApp(baseUrl: ConfiguredWithCredentials);
+        using var client = app.Client();
+
+        var response = await Post(client, "/Settings", ValidForm(baseUrl: "https://configured.test/v1"));
+        var html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains(SettingsModel.SavedMessage, html, StringComparison.Ordinal);
+        Assert.True(app.Options.IsOverridden);
+        Assert.Equal(ConfiguredWithCredentials, app.Options.Current.BaseUrl);
+        Assert.Equal("session-model", app.Options.Current.Model);
+        Assert.DoesNotContain("pw-4711", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task SavingAnEditedBaseUrlReplacesTheConfiguredOne()
+    {
+        using var app = new SettingsApp(baseUrl: ConfiguredWithCredentials);
+        using var client = app.Client();
+
+        await Post(client, "/Settings", ValidForm(baseUrl: "https://configured.test/v2"));
+
+        Assert.Equal("https://configured.test/v2", app.Options.Current.BaseUrl);
     }
 
     [Fact]

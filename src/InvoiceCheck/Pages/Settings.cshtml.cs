@@ -16,7 +16,8 @@ namespace InvoiceCheck.Pages;
 /// </list>
 /// The API key is never rendered, not even the posted one: the page says only whether a key is set,
 /// and the key input is always empty. An empty key field keeps the current key; <c>Clear API key</c>
-/// removes it. Nothing is written to disk.
+/// removes it. The base URL is shown without user info and query (<see cref="DisplayBaseUrl"/>).
+/// Nothing is written to disk.
 /// Decision: docs/adr/0013-session-settings-and-export.md
 /// </summary>
 public sealed class SettingsModel(SessionModelOptionsProvider options, IModelClient modelClient) : PageModel
@@ -116,7 +117,9 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
             Errors[nameof(BaseUrl)] = baseUrlError;
         }
 
+        // double.TryParse accepts the NaN and infinity symbols; NaN slips through a range check.
         if (!double.TryParse(Temperature, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var temperature)
+            || !double.IsFinite(temperature)
             || temperature is < 0 or > 2)
         {
             Errors[nameof(Temperature)] = TemperatureInvalidMessage;
@@ -130,8 +133,8 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
 
         if (Errors.Count > 0)
         {
-            // Re-render what was typed, except the key and any user info in the URL; nothing is changed.
-            BaseUrl = WithoutUserInfo(baseUrl);
+            // Re-render what was typed, except the key and the URL's user info and query; nothing is changed.
+            BaseUrl = DisplayBaseUrl(baseUrl);
             ApiKey = null;
             ClearApiKey = false;
             Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -139,6 +142,14 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
         }
 
         var current = options.Current;
+
+        // The page shows the current base URL redacted. Posting that display unchanged keeps the
+        // current URL, including user info or a query the page never showed.
+        if (baseUrl == DisplayBaseUrl(current.BaseUrl))
+        {
+            baseUrl = current.BaseUrl;
+        }
+
         var key = ClearApiKey ? "" : string.IsNullOrEmpty(ApiKey) ? current.ApiKey : ApiKey;
         options.SetOverride(new ModelOptions
         {
@@ -199,15 +210,17 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
         return uri.UserInfo.Length > 0 ? BaseUrlUserInfoMessage : null;
     }
 
-    /// <summary><paramref name="url"/> without <c>user:pass@</c> when it parses as an absolute URL; otherwise unchanged.</summary>
-    public static string WithoutUserInfo(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.UserInfo.Length > 0
-            ? uri.GetComponents(UriComponents.AbsoluteUri & ~UriComponents.UserInfo, UriFormat.UriEscaped)
-            : url;
+    /// <summary>
+    /// <paramref name="url"/> as the page shows it: redacted to scheme, host, port and path by
+    /// <see cref="OpenAiCompatibleClient.LoggableEndpoint"/>, the same redaction as the log, when it
+    /// parses as an absolute URL; otherwise unchanged.
+    /// </summary>
+    public static string DisplayBaseUrl(string url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? OpenAiCompatibleClient.LoggableEndpoint(uri) : url;
 
     private void Fill(ModelOptions current)
     {
-        BaseUrl = current.BaseUrl;
+        BaseUrl = DisplayBaseUrl(current.BaseUrl);
         ModelName = current.Model;
         Temperature = current.Temperature.ToString(CultureInfo.InvariantCulture);
         TimeoutSeconds = current.TimeoutSeconds.ToString(CultureInfo.InvariantCulture);

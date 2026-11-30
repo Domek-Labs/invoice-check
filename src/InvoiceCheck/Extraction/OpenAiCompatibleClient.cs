@@ -145,16 +145,16 @@ public sealed class OpenAiCompatibleClient(
     }
 
     /// <summary>
-    /// The endpoint as it may appear in a log line: scheme, host, port and path only. User info
-    /// (<c>user:pass@</c>), query and fragment are dropped, so credentials carried in a configured
-    /// base URL never reach the log.
+    /// The endpoint as it may appear in a log line or on the Settings page: scheme, host, port (only
+    /// when not the scheme's default) and path. User info (<c>user:pass@</c>), query and fragment are
+    /// dropped, so credentials carried in a configured base URL never reach the log or the page.
     /// Decision: docs/adr/0013-session-settings-and-export.md
     /// </summary>
     public static string LoggableEndpoint(Uri endpoint)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         return endpoint.GetComponents(
-            UriComponents.Scheme | UriComponents.Host | UriComponents.StrongPort | UriComponents.Path,
+            UriComponents.Scheme | UriComponents.Host | UriComponents.Port | UriComponents.Path,
             UriFormat.UriEscaped);
     }
 
