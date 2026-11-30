@@ -22,7 +22,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
 
     /// <summary>
     /// Gross total (EUR, exclusive) above which the recipient's VAT ID is mandatory,
-    /// § 11 (1) no. 3 lit. i UStG.
+    /// § 11 (1) no. 3 lit. b UStG.
     /// </summary>
     public const decimal RecipientVatIdLimit = 10_000.00m;
 

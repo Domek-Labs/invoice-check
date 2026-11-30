@@ -12,7 +12,7 @@ An invoice that lacks a field required by § 11 of the Austrian VAT Act (UStG) d
 
 - **Rule** `mandatory-fields`, class `MandatoryFieldsRule` in `src/InvoiceCheck/Validation/Rules/`, implementing `IValidationRule`; the id is the constant `RuleIds.MandatoryFields`.
 - **Legal basis.**
-  - Full invoice: § 11 (1) no. 3 UStG — supplier name and address, recipient name and address, supplier VAT ID, issue date, sequential invoice number, quantity and description of the goods or services, net amount per tax rate, tax rate, tax amount; the recipient's VAT ID when the gross total exceeds EUR 10,000 (§ 11 (1) no. 3 lit. i).
+  - Full invoice: § 11 (1) no. 3 UStG — supplier name and address, recipient name and address, supplier VAT ID, issue date, sequential invoice number, quantity and description of the goods or services, net amount per tax rate, tax rate, tax amount; the recipient's VAT ID when the gross total exceeds EUR 10,000 (§ 11 (1) no. 3 lit. b).
   - Small invoice: § 11 (6) UStG, gross total up to EUR 400 — supplier name and address, issue date, quantity and description, gross amount, tax rate.
   - The two amounts are constants in one place, `MandatoryFieldsRule.SmallInvoiceLimit` (400.00) and `MandatoryFieldsRule.RecipientVatIdLimit` (10,000.00), each with a comment citing its paragraph.
 - **Presence.** A value is present when `Extracted<T>.HasValue`; a string must in addition not be empty or whitespace-only. Only presence is checked — amounts are the arithmetic rules' concern (ADR 0004), VAT IDs the identifier rules' (ADR 0005), quotes a later rule's.
@@ -40,7 +40,7 @@ An invoice that lacks a field required by § 11 of the Austrian VAT Act (UStG) d
   - one or more requirements missing → `Fail`; `Field` is the first missing path in table order;
   - nothing missing → `Pass`; `Field` is null;
   - not applicable (currency) → `NotApplicable`; `Field` is null.
-- **Reason format.** `<invoice type> (<notes>): missing: <paths>.` or `<invoice type> (<notes>): all mandatory fields present.`, where the invoice type is `full invoice` or `small invoice` and the notes, separated by `; `, are the gross total (`gross total 1200.00`) or `gross total missing, checked as full invoice`, then `recipient VAT ID required` when it applies, then `currency missing, treated as EUR` when it applies. Example: `full invoice (gross total 12000.00; recipient VAT ID required): missing: Supplier.VatId, LineItems[2].Quantity.` Amounts use `CultureInfo.InvariantCulture` and two decimals. The reason contains no extracted value except the currency of a `NotApplicable` result.
+- **Reason format.** `<invoice type> (<notes>): missing: <paths>.` or `<invoice type> (<notes>): all mandatory fields present.`, where the invoice type is `full invoice` or `small invoice` and the notes, separated by `; `, are the gross total (`gross total 1200.00`) or `gross total missing, checked as full invoice`, then `recipient VAT ID required` when it applies, then `currency missing, treated as EUR` when it applies. Example: `full invoice (gross total 12000.00; recipient VAT ID required): missing: Supplier.VatId, LineItems[2].Quantity.` Amounts use `CultureInfo.InvariantCulture` and two decimals. Besides the field paths, the reason contains only the gross total (two decimals, invariant culture) and, for a `NotApplicable` result, the currency.
 
 ## Alternatives
 
