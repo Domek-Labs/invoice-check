@@ -71,7 +71,7 @@ Decision: `docs/adr/0003-invoice-model-and-rule-contract.md`; `Fields`: `docs/ad
 | `tax-total` | sum of tax-line taxes = tax total |
 | `gross-total` | net total + tax total = gross total |
 
-All amounts are `decimal`. The computed value is rounded to two decimals (midpoint away from zero) and may differ from the found value by at most 0.01. The per-line rules return one result for all lines: `Fail` lists every failing line (1-based), `Pass` counts skipped lines, `NotApplicable` when no line could be checked. A missing input makes a totals rule `NotApplicable`; it never counts as zero. Reasons use a dot and two decimals in any culture: `expected 120.00, found 121.00`. The rules are not yet registered in a running rule set.
+All amounts are `decimal`. The computed value is rounded to two decimals (midpoint away from zero) and may differ from the found value by at most 0.01. The per-line rules return one result for all lines: `Fail` lists every failing line (1-based), `Pass` counts skipped lines, `NotApplicable` when no line could be checked. A missing input makes a totals rule `NotApplicable`; it never counts as zero. Reasons use a dot and two decimals in any culture: `expected 120.00, found 121.00`. The rules run in the default rule set (see "Checking one invoice").
 
 Decision: `docs/adr/0004-arithmetic-rules.md`.
 
@@ -86,7 +86,7 @@ Two more rules in `src/InvoiceCheck/Validation/Rules/` check the supplier's and 
 
 Each rule returns one result for both parties: `Fail` when either value fails (the reason names every failing party, `Field` the first one: `Supplier.VatId`, `Recipient.VatId`, `Supplier.Iban`, `Recipient.Iban`), `Pass` when at least one value passed, `NotApplicable` when no value could be checked. Reasons never contain the extracted value or its quote.
 
-Not checked: whether a VAT ID or IBAN actually exists (no network calls), check digits of other member states' VAT IDs, national account check digits, BIC, and whether the IBAN's country matches the supplier's. The rules are not yet registered in a running rule set.
+Not checked: whether a VAT ID or IBAN actually exists (no network calls), check digits of other member states' VAT IDs, national account check digits, BIC, and whether the IBAN's country matches the supplier's. Both rules run in the default rule set (see "Checking one invoice").
 
 Decision: `docs/adr/0005-identifier-rules.md`.
 
@@ -100,7 +100,7 @@ The rule `mandatory-fields` (`src/InvoiceCheck/Validation/Rules/MandatoryFieldsR
 
 The rule returns one result: `Fail` lists every missing field path in a fixed order (`full invoice (gross total 1200.00): missing: Supplier.VatId, LineItems[2].Quantity.`) and names the first in `Field`; `Pass` names the invoice type that was checked.
 
-Not checked, because the model has no field for it: date of supply or service period, the notes for reverse charge and tax exemptions, and the sequence of invoice numbers across invoices. This is not legal advice. The rule is not yet registered in a running rule set.
+Not checked, because the model has no field for it: date of supply or service period, the notes for reverse charge and tax exemptions, and the sequence of invoice numbers across invoices. This is not legal advice. The rule runs in the default rule set (see "Checking one invoice").
 
 Decision: `docs/adr/0006-mandatory-fields-austrian-vat.md`.
 
@@ -119,7 +119,7 @@ Text and quote are normalised alike by `TextNormalizer` before the comparison: U
 - **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches.
 - **Currency:** a fixed table maps `€`, `$`, `£` and `Fr.` to `EUR`, `USD`, `GBP` and `CHF`, so the value `EUR` matches the quote `€ 120,00`; any other currency must appear literally.
 
-One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted. The rule is not yet registered in a running rule set.
+One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted. The rule runs in the default rule set (see "Checking one invoice").
 
 Decision: `docs/adr/0007-model-proposes-code-decides.md`.
 
@@ -154,6 +154,29 @@ export INVOICECHECK_MODEL__APIKEY=<api-key>   # omit for an endpoint without a k
 `OpenAiCompatibleClient` (`src/InvoiceCheck/Extraction/`) reads the options on every call, so a change takes effect on the next call. An empty or invalid `Model:BaseUrl` or an empty `Model:Model` raises `ModelConfigurationException` naming the key (`Model:BaseUrl is not set`). A failed call raises `ModelCallException` with a short cause — `Model endpoint returned HTTP <code>`, `Model endpoint did not answer within <n> s`, `Model endpoint could not be reached`, `Model endpoint response has no choices[0].message.content`, `Model answer is not valid JSON`; cancelling the call raises `OperationCanceledException`. The API key never appears in a message or a log line, and the response body is never shown. There are no retries. The client is not yet wired into the UI.
 
 Decision: `docs/adr/0009-model-endpoint-client.md`.
+
+## Checking one invoice
+
+`InvoiceCheckService.CheckAsync(Stream pdf, CancellationToken)` (`src/InvoiceCheck/Application/`) runs the whole pipeline:
+
+1. `PdfTextReader` reads the text of the PDF.
+2. `InvoiceExtractor` sends the system prompt (`src/InvoiceCheck/Extraction/Prompts/extract-invoice.md`, embedded in the build; the only place the prompt text lives), the invoice text and a JSON schema to the model endpoint. The model returns every field as `{ "value": …, "sourceQuote": … }`, with `null` where the invoice states nothing.
+3. `InvoiceSchema` maps the answer to the domain records. Every property is required: an absent property, an unknown property, a wrong type, a date not in `yyyy-MM-dd` or a number out of range makes the answer **unreadable**. A property that is present with `null` is a missing value; a `null` list is empty.
+4. Every rule of the default rule set (`DefaultRules.Create()`: the nine rules in `RuleIds.cs`) checks the invoice against the text.
+
+The result is a `CheckReport`:
+
+- **Status** `Valid`, `NotValid` or `Unreadable`. `Unreadable` means nothing was checked; `UnreadableReason` names the first problem as a JSON path and what was expected (`$.issueDate.value: expected a date as yyyy-MM-dd or null`), without any model content. `NotValid` means a rule failed or a value failed or could not be checked. `Valid` needs both: no failed rule, and every present value positively checked.
+- **Results**: one per rule, ordered by rule id.
+- **Values**: one verdict per field path (`Supplier.Name`, `LineItems[1].NetAmount`, …) with the value, its quote, a status and the reasons. The status is decided in this order, and the first match wins:
+  1. `Missing` — no value, or text that is empty or whitespace-only;
+  2. `Fail` — a failed rule names the path;
+  3. `Unchecked` — the `source-quote` rule did not run to a verdict (it threw or is absent), so the value cannot be confirmed and the report is `NotValid`;
+  4. `Pass` — the quote was found in the text, the value follows from it, and no rule failed it.
+
+The model never has the last word: no value is `Pass` unless the source-quote rule checked it. Money is shown with at least two decimals, quantities and rates as extracted, never rounded. A file that cannot be read (`InvoiceReadException`, `NoTextLayerException`) and a failed or misconfigured model call (`ModelCallException`, `ModelConfigurationException`) are raised to the caller, not turned into a report. The same PDF with the same model answer gives byte-identical `CheckReportJson.Serialize` output. The service is registered in the app but not yet reachable from the UI.
+
+Decision: `docs/adr/0011-extraction-pipeline.md`.
 
 ## Tests
 

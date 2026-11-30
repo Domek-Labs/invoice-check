@@ -1,0 +1,489 @@
+using System.Reflection;
+using System.Text.Json.Nodes;
+using InvoiceCheck.Application;
+using InvoiceCheck.Domain;
+using InvoiceCheck.Extraction;
+using InvoiceCheck.Tests.Fakes;
+using InvoiceCheck.Tests.Fixtures;
+using InvoiceCheck.Validation;
+using InvoiceCheck.Validation.Rules;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace InvoiceCheck.Tests.Application;
+
+// End-to-end tests of the pipeline: fixture PDF → FakeModelClient answer → every rule → report.
+// The invoice and every answer are invented (SampleInvoice); no test calls a model or the network.
+// Decision: docs/adr/0011-extraction-pipeline.md
+public class InvoiceCheckServiceTests
+{
+    private static InvoiceCheckService Service(FakeModelClient client, RuleSet? rules = null) =>
+        new(new PdfTextReader(), new InvoiceExtractor(client), rules ?? DefaultRules.Create());
+
+    private static async Task<CheckReport> Check(JsonNode answer, RuleSet? rules = null)
+    {
+        using var pdf = new MemoryStream(SampleInvoice.Pdf());
+        return await Service(new FakeModelClient(answer.ToJsonString()), rules).CheckAsync(pdf);
+    }
+
+    private static ValueVerdict VerdictOf(CheckReport report, string path) => Assert.Single(report.Values, v => v.Path == path);
+
+    private static RuleResult ResultOf(CheckReport report, string ruleId) => Assert.Single(report.Results, r => r.RuleId == ruleId);
+
+    // ---- a correct answer ------------------------------------------------------------------
+
+    [Fact]
+    public async Task CorrectAnswerGivesAValidReportWhereEveryValuePassesWithItsQuote()
+    {
+        var report = await Check(SampleInvoice.Answer());
+
+        Assert.Equal(ReportStatus.Valid, report.Status);
+        Assert.Null(report.UnreadableReason);
+        Assert.NotNull(report.Invoice);
+        Assert.DoesNotContain(report.Results, r => r.Status == RuleStatus.Fail);
+        Assert.Equal(RuleStatus.Pass, ResultOf(report, RuleIds.SourceQuote).Status);
+        Assert.Equal(SampleInvoice.Paths, report.Values.Select(v => v.Path));
+        Assert.All(report.Values, v =>
+        {
+            Assert.Equal(ValueStatus.Pass, v.Status);
+            Assert.False(string.IsNullOrWhiteSpace(v.SourceQuote));
+            Assert.Contains(v.SourceQuote!, report.SourceText, StringComparison.Ordinal);
+            Assert.Empty(v.Reasons);
+        });
+    }
+
+    [Fact]
+    public async Task TheModelGetsThePromptFileTheInvoiceTextAndTheSchema()
+    {
+        var client = new FakeModelClient(SampleInvoice.Answer().ToJsonString());
+        using var pdf = new MemoryStream(SampleInvoice.Pdf());
+
+        var report = await Service(client).CheckAsync(pdf);
+
+        var call = Assert.Single(client.Calls);
+        Assert.Equal(File.ReadAllText(PromptFile()), call.SystemPrompt);
+        Assert.Equal(report.SourceText, call.UserPrompt);
+        Assert.Equal(InvoiceSchema.Json, call.JsonSchema);
+        Assert.Equal(string.Join('\n', SampleInvoice.Lines), report.SourceText);
+    }
+
+    // ---- an invented value -----------------------------------------------------------------
+
+    [Fact]
+    public async Task AnInventedValueFailsOnlyThatValueAndTheReportIsNotValid()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["supplier"]!["name"] = new JsonObject { ["value"] = "Invented Trading Ltd", ["sourceQuote"] = "Invented Trading Ltd" };
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        var sourceQuote = ResultOf(report, RuleIds.SourceQuote);
+        Assert.Equal(RuleStatus.Fail, sourceQuote.Status);
+        Assert.Equal("Supplier.Name", sourceQuote.Field);
+        Assert.Equal(["Supplier.Name"], sourceQuote.Fields);
+        Assert.Equal("Supplier.Name: quote not found in document", sourceQuote.Reason);
+
+        var invented = VerdictOf(report, "Supplier.Name");
+        Assert.Equal(ValueStatus.Fail, invented.Status);
+        Assert.Equal([sourceQuote.Reason], invented.Reasons);
+        Assert.All(report.Values.Where(v => v.Path != "Supplier.Name"), v => Assert.Equal(ValueStatus.Pass, v.Status));
+    }
+
+    [Fact]
+    public async Task AFailNamingSeveralRulesKeepsTheReasonsInRuleSetOrder()
+    {
+        // A net total of 999.00 with a quote that is not in the text: both net-total and
+        // source-quote fail and name NetTotal.
+        var answer = SampleInvoice.Answer();
+        answer["netTotal"] = new JsonObject { ["value"] = 999.00m, ["sourceQuote"] = "Net total 999,00" };
+
+        var report = await Check(answer);
+
+        var verdict = VerdictOf(report, "NetTotal");
+        Assert.Equal(ValueStatus.Fail, verdict.Status);
+        var expected = report.Results
+            .Where(r => r.Status == RuleStatus.Fail && (r.Field == "NetTotal" || r.Fields.Contains("NetTotal")))
+            .Select(r => r.Reason)
+            .ToArray();
+        Assert.True(expected.Length >= 2, "net-total and source-quote both name NetTotal");
+        Assert.Equal(expected, verdict.Reasons);
+    }
+
+    // ---- unreadable answers ----------------------------------------------------------------
+
+    [Fact]
+    public async Task AnAnswerThatBreaksTheSchemaIsUnreadableWithAReason()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["grossTotal"]!["value"] = "144,00";
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.Unreadable, report.Status);
+        Assert.Equal("$.grossTotal.value: expected a number or null", report.UnreadableReason);
+        Assert.Null(report.Invoice);
+        Assert.Empty(report.Results);
+        Assert.Empty(report.Values);
+        Assert.Equal(string.Join('\n', SampleInvoice.Lines), report.SourceText);
+    }
+
+    [Fact]
+    public async Task ADateNotInIsoFormatIsUnreadableNamingItsJsonPath()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["issueDate"]!["value"] = "30.11.2026";
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.Unreadable, report.Status);
+        Assert.Equal("$.issueDate.value: expected a date as yyyy-MM-dd or null", report.UnreadableReason);
+        Assert.DoesNotContain("30.11.2026", report.UnreadableReason!, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AnAbsentPropertyIsUnreadableNamingItsJsonPath()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["lineItems"]![0]!.AsObject().Remove("taxRate");
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.Unreadable, report.Status);
+        Assert.Equal("$.lineItems[0].taxRate: required property missing", report.UnreadableReason);
+    }
+
+    [Fact]
+    public async Task AnUnknownPropertyIsUnreadableNamingItsJsonPath()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["supplier"]!["website"] = new JsonObject { ["value"] = "x", ["sourceQuote"] = "x" };
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.Unreadable, report.Status);
+        Assert.Equal("$.supplier.website: unknown property", report.UnreadableReason);
+    }
+
+    // ---- null mapping ----------------------------------------------------------------------
+
+    public static TheoryData<string> NullTaxRates => new()
+    {
+        """{ "value": null, "sourceQuote": null }""",
+        "null",
+    };
+
+    [Theory]
+    [MemberData(nameof(NullTaxRates))]
+    public async Task ANullTaxRateObjectOrValueMapsToANullValueAndIsMissing(string taxRate)
+    {
+        var answer = SampleInvoice.Answer();
+        answer["lineItems"]![0]!["taxRate"] = JsonNode.Parse(taxRate);
+
+        var report = await Check(answer);
+
+        Assert.NotNull(report.Invoice);
+        var extracted = report.Invoice.LineItems[0].TaxRate;
+        Assert.NotNull(extracted);
+        Assert.Null(extracted.Value);
+        Assert.Null(extracted.SourceQuote);
+        var verdict = VerdictOf(report, "LineItems[1].TaxRate");
+        Assert.Equal(ValueStatus.Missing, verdict.Status);
+        Assert.Null(verdict.Value);
+    }
+
+    [Fact]
+    public async Task ANullListBecomesEmpty()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["taxBreakdown"] = null;
+
+        var report = await Check(answer);
+
+        Assert.NotNull(report.Invoice);
+        Assert.Empty(report.Invoice.TaxBreakdown);
+        Assert.DoesNotContain(report.Values, v => v.Path.StartsWith("TaxBreakdown", StringComparison.Ordinal));
+    }
+
+    // ---- missing text is never Pass --------------------------------------------------------
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(" \t\n ")]
+    public async Task EmptyOrWhitespaceTextIsMissingNeverPass(string text)
+    {
+        var answer = SampleInvoice.Answer();
+        answer["recipient"]!["address"] = new JsonObject { ["value"] = text, ["sourceQuote"] = "2 Example Road, 1020 Exampleville" };
+
+        var report = await Check(answer);
+
+        var verdict = VerdictOf(report, "Recipient.Address");
+        Assert.Equal(ValueStatus.Missing, verdict.Status);
+        Assert.Equal(text, verdict.Value);
+    }
+
+    // ---- the hard gate: nothing is Pass that no rule positively checked ---------------------
+
+    [Fact]
+    public async Task WhenTheSourceQuoteRuleThrowsNoValueIsPassAndTheReportIsNotValid()
+    {
+        var rules = new RuleSet(DefaultRules.Create().Rules
+            .Where(r => r.Id != RuleIds.SourceQuote)
+            .Append(new ThrowingRule(RuleIds.SourceQuote)));
+        var answer = SampleInvoice.Answer();
+        answer["recipient"]!["address"] = new JsonObject { ["value"] = null, ["sourceQuote"] = null };
+
+        var report = await Check(answer, rules);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        var sourceQuote = ResultOf(report, RuleIds.SourceQuote);
+        Assert.Equal(RuleStatus.Fail, sourceQuote.Status);
+        Assert.Null(sourceQuote.Field);
+        Assert.DoesNotContain(report.Values, v => v.Status == ValueStatus.Pass);
+        Assert.Equal(ValueStatus.Missing, VerdictOf(report, "Recipient.Address").Status);
+        Assert.All(report.Values.Where(v => v.Path != "Recipient.Address"), v =>
+        {
+            Assert.Equal(ValueStatus.Unchecked, v.Status);
+            Assert.Equal([$"source-quote: Fail: {sourceQuote.Reason}"], v.Reasons);
+        });
+    }
+
+    [Fact]
+    public async Task WithoutASourceQuoteResultEveryValueIsUnchecked()
+    {
+        var rules = new RuleSet(DefaultRules.Create().Rules.Where(r => r.Id != RuleIds.SourceQuote));
+
+        var report = await Check(SampleInvoice.Answer(), rules);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        Assert.DoesNotContain(report.Results, r => r.Status == RuleStatus.Fail);
+        Assert.All(report.Values, v => Assert.Equal(ValueStatus.Unchecked, v.Status));
+    }
+
+    [Fact]
+    public void TheStatusStepsRunInTheOrderMissingFailUncheckedPass()
+    {
+        // One invoice, one result list, each value hitting a different step. The source-quote
+        // result is a Fail without fields, so every value that is neither missing nor failed is
+        // Unchecked; a Fail naming a missing value still leaves it Missing (step 1 before 2).
+        var invoice = new Invoice([])
+        {
+            Number = new Extracted<string?>("A-1", "Invoice A-1"),
+            Currency = new Extracted<string?>(" ", "EUR"),
+            GrossTotal = new Extracted<decimal?>(10m, "10,00"),
+        };
+        RuleResult[] results =
+        [
+            RuleResult.ForFields("gross-total", RuleStatus.Fail, "gross wrong", ["GrossTotal"]),
+            RuleResult.ForFields("mandatory-fields", RuleStatus.Fail, "currency missing", ["Currency", "TaxRate"]),
+            new RuleResult(RuleIds.SourceQuote, RuleStatus.Fail, "Rule threw InvalidOperationException: boom"),
+        ];
+
+        var report = CheckReport.Checked(invoice, "Invoice A-1 10,00", results);
+
+        Assert.Equal(ValueStatus.Missing, VerdictOf(report, "Currency").Status);
+        Assert.Equal(ValueStatus.Fail, VerdictOf(report, "GrossTotal").Status);
+        Assert.Equal(["gross wrong"], VerdictOf(report, "GrossTotal").Reasons);
+        Assert.Equal(ValueStatus.Unchecked, VerdictOf(report, "Number").Status);
+        Assert.DoesNotContain(report.Values, v => v.Path == "TaxRate");
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+
+        // With a passing source-quote result, the same unnamed value passes (step 4).
+        var passing = CheckReport.Checked(invoice, "Invoice A-1 10,00", [new RuleResult(RuleIds.SourceQuote, RuleStatus.Pass, "ok")]);
+        Assert.Equal(ValueStatus.Pass, VerdictOf(passing, "Number").Status);
+        Assert.Equal(ReportStatus.Valid, passing.Status);
+    }
+
+    [Fact]
+    public void ASourceQuoteFailThatNamesOtherFieldsConfirmsTheRest()
+    {
+        var invoice = new Invoice([])
+        {
+            Number = new Extracted<string?>("A-1", "Invoice A-1"),
+            GrossTotal = new Extracted<decimal?>(10m, "Total 12,00"),
+        };
+        RuleResult[] results =
+        [
+            RuleResult.ForFields(RuleIds.SourceQuote, RuleStatus.Fail, "GrossTotal: quote not found in document", ["GrossTotal"]),
+        ];
+
+        var report = CheckReport.Checked(invoice, "Invoice A-1", results);
+
+        Assert.Equal(ValueStatus.Pass, VerdictOf(report, "Number").Status);
+        Assert.Equal(ValueStatus.Fail, VerdictOf(report, "GrossTotal").Status);
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+    }
+
+    [Fact]
+    public void ANotApplicableSourceQuoteResultLeavesValuesUnchecked()
+    {
+        var invoice = new Invoice([]) { Number = new Extracted<string?>("A-1", "Invoice A-1") };
+
+        var report = CheckReport.Checked(invoice, "Invoice A-1", [new RuleResult(RuleIds.SourceQuote, RuleStatus.NotApplicable, "no extracted values")]);
+
+        Assert.Equal(ValueStatus.Unchecked, VerdictOf(report, "Number").Status);
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+    }
+
+    // ---- value formatting ------------------------------------------------------------------
+
+    [Fact]
+    public void ValuesAreFormattedInvariantlyWithoutRounding()
+    {
+        var invoice = new Invoice(
+        [
+            new LineItem
+            {
+                Quantity = new Extracted<decimal?>(0.125m, "q"),
+                UnitPrice = new Extracted<decimal?>(12.345m, "p"),
+                NetAmount = new Extracted<decimal?>(1234.5m, "n"),
+                TaxRate = new Extracted<decimal?>(20.0m, "r"),
+            },
+        ])
+        {
+            IssueDate = new Extracted<DateOnly?>(new DateOnly(2026, 1, 5), "d"),
+            GrossTotal = new Extracted<decimal?>(144m, "g"),
+        };
+
+        var report = CheckReport.Checked(invoice, string.Empty, []);
+
+        Assert.Equal("0.125", VerdictOf(report, "LineItems[1].Quantity").Value);
+        Assert.Equal("12.345", VerdictOf(report, "LineItems[1].UnitPrice").Value);
+        Assert.Equal("1234.50", VerdictOf(report, "LineItems[1].NetAmount").Value);
+        Assert.Equal("20", VerdictOf(report, "LineItems[1].TaxRate").Value);
+        Assert.Equal("2026-01-05", VerdictOf(report, "IssueDate").Value);
+        Assert.Equal("144.00", VerdictOf(report, "GrossTotal").Value);
+    }
+
+    // ---- exceptions that are not reports ---------------------------------------------------
+
+    [Fact]
+    public async Task AModelCallExceptionPropagates()
+    {
+        var client = new FakeModelClient().EnqueueFailure(new ModelCallException(ModelCallException.ConnectionFailedMessage));
+        using var pdf = new MemoryStream(SampleInvoice.Pdf());
+
+        var ex = await Assert.ThrowsAsync<ModelCallException>(() => Service(client).CheckAsync(pdf));
+        Assert.Equal(ModelCallException.ConnectionFailedMessage, ex.Message);
+    }
+
+    [Fact]
+    public async Task ANoTextLayerExceptionPropagatesWithoutCallingTheModel()
+    {
+        var client = new FakeModelClient(SampleInvoice.Answer().ToJsonString());
+        using var pdf = new MemoryStream(FixturePdf.EmptyPage());
+
+        await Assert.ThrowsAsync<NoTextLayerException>(() => Service(client).CheckAsync(pdf));
+        Assert.Empty(client.Calls);
+    }
+
+    [Fact]
+    public async Task CancellationReachesTheModelClient()
+    {
+        var client = new FakeModelClient(SampleInvoice.Answer().ToJsonString());
+        using var pdf = new MemoryStream(SampleInvoice.Pdf());
+        using var cancelled = new CancellationTokenSource();
+        await cancelled.CancelAsync();
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => Service(client).CheckAsync(pdf, cancelled.Token));
+    }
+
+    // ---- determinism -----------------------------------------------------------------------
+
+    [Fact]
+    public async Task TwoRunsOnTheSameInputGiveByteIdenticalSerialisations()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["supplier"]!["name"] = new JsonObject { ["value"] = "Invented Trading Ltd", ["sourceQuote"] = "Invented Trading Ltd" };
+
+        var first = CheckReportJson.Serialize(await Check(answer));
+        var second = CheckReportJson.Serialize(await Check(answer));
+
+        Assert.Equal(first, second);
+        Assert.StartsWith("""{"status":"NotValid","unreadableReason":null,"sourceText":""", first, StringComparison.Ordinal);
+        Assert.Contains("""{"path":"Supplier.Name","value":"Invented Trading Ltd","sourceQuote":"Invented Trading Ltd","status":"Fail","reasons":["Supplier.Name: quote not found in document"]}""", first, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnUnreadableReportSerialisesWithEmptyArrays()
+    {
+        var json = CheckReportJson.Serialize(CheckReport.Unreadable("text", "$.number: required property missing"));
+
+        Assert.Equal("""{"status":"Unreadable","unreadableReason":"$.number: required property missing","sourceText":"text","results":[],"values":[]}""", json);
+    }
+
+    // ---- default rule set and prompt file --------------------------------------------------
+
+    [Fact]
+    public void TheDefaultRuleIdsEqualTheConstantsInRuleIds()
+    {
+        var constants = typeof(RuleIds)
+            .GetFields(BindingFlags.Public | BindingFlags.Static)
+            .Where(f => f.IsLiteral && f.FieldType == typeof(string))
+            .Select(f => (string)f.GetRawConstantValue()!)
+            .Order(StringComparer.Ordinal);
+
+        var ids = DefaultRules.Create().Rules.Select(r => r.Id).Order(StringComparer.Ordinal);
+
+        Assert.Equal(constants, ids);
+    }
+
+    [Fact]
+    public void ThePromptExistsInExactlyOneFileAndIsLoadedFromIt()
+    {
+        var prompt = File.ReadAllText(PromptFile());
+        Assert.Equal(prompt, ExtractionPrompts.ExtractInvoice);
+
+        // No C# source carries any sentence of the prompt.
+        var sentences = prompt.Split('\n').Select(l => l.Trim()).Where(l => l.Length >= 40).ToArray();
+        Assert.NotEmpty(sentences);
+        var sources = Directory.GetFiles(Path.Combine(RepositoryRoot(), "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal));
+        foreach (var source in sources)
+        {
+            var text = File.ReadAllText(source);
+            Assert.DoesNotContain(sentences, s => text.Contains(s, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void TheAppRegistersTheServiceWithOneDefaultRuleSet()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+
+        var service = factory.Services.GetRequiredService<InvoiceCheckService>();
+        var rules = factory.Services.GetRequiredService<RuleSet>();
+
+        Assert.NotNull(service);
+        Assert.Same(rules, factory.Services.GetRequiredService<RuleSet>());
+        Assert.Equal(DefaultRules.Create().Rules.Select(r => r.Id), rules.Rules.Select(r => r.Id));
+    }
+
+    private static string PromptFile() =>
+        Path.Combine(RepositoryRoot(), "src", "InvoiceCheck", "Extraction", "Prompts", "extract-invoice.md");
+
+    /// <summary>Tests run from <c>bin/</c>; the repository root is the first parent holding the solution.</summary>
+    private static string RepositoryRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "InvoiceCheck.sln")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("InvoiceCheck.sln not found above " + AppContext.BaseDirectory);
+    }
+
+    private sealed class ThrowingRule(string id) : IValidationRule
+    {
+        public string Id => id;
+
+        public string Description => "Throws, to test the hard gate.";
+
+        public RuleResult Check(Invoice invoice, string sourceText) => throw new InvalidOperationException("boom");
+    }
+}

@@ -1,5 +1,7 @@
+using InvoiceCheck.Application;
 using InvoiceCheck.Extraction;
 using InvoiceCheck.Hosting;
+using InvoiceCheck.Validation;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -7,6 +9,13 @@ var builder = WebApplication.CreateBuilder(args);
 // Decision: docs/adr/0009-model-endpoint-client.md
 builder.Configuration.AddInvoiceCheckEnvironmentVariables();
 builder.Services.AddModelClient(builder.Configuration);
+
+// The pipeline: PDF text, the model's proposal, every rule, the report. The rule set is built
+// once; rules hold no state. Decision: docs/adr/0011-extraction-pipeline.md
+builder.Services.AddSingleton<PdfTextReader>();
+builder.Services.AddSingleton(DefaultRules.Create());
+builder.Services.AddTransient<InvoiceExtractor>();
+builder.Services.AddTransient<InvoiceCheckService>();
 
 // Loopback only, free port, browser launch, one stylesheet for every page.
 // Decision: docs/adr/0010-local-hosting-and-single-stylesheet.md
