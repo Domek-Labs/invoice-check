@@ -541,18 +541,16 @@ public class InvoiceCheckServiceTests
             }));
         var ruleSet = factory.Services.GetRequiredService<RuleSet>();
 
-        // The registration in Program.cs builds its rules itself, so the test swaps one of them
-        // for a throwing rule inside the registered instance; Rules is that instance's own array.
-        var rules = Assert.IsType<IValidationRule[]>(ruleSet.Rules);
-        var id = rules[0].Id;
-        rules[0] = new ThrowingRule(id);
+        // A line item that is null breaks the invoice contract, so the default rules that walk
+        // the line items throw inside the registered instance; nothing is swapped into it.
+        var results = ruleSet.Run(new Invoice([null!]), string.Empty);
 
-        var results = ruleSet.Run(new Invoice([]), string.Empty);
-
-        Assert.Equal(RuleSet.InternalErrorReason, Assert.Single(results, r => r.RuleId == id).Reason);
-        var entry = Assert.Single(logs.Entries, e => e.Category == typeof(RuleSet).FullName && e.Level == LogLevel.Error);
-        Assert.IsType<InvalidOperationException>(entry.Exception);
-        Assert.Contains(entry.Properties, p => p.Key == "RuleId" && Equals(p.Value, id));
+        var failedIds = results.Where(r => r.Reason == RuleSet.InternalErrorReason).Select(r => r.RuleId).ToArray();
+        Assert.NotEmpty(failedIds);
+        var errors = logs.Entries.Where(e => e.Category == typeof(RuleSet).FullName && e.Level == LogLevel.Error).ToArray();
+        Assert.NotEmpty(errors);
+        Assert.All(errors, e => Assert.NotNull(e.Exception));
+        Assert.Contains(errors, e => e.Properties.Any(p => p.Key == "RuleId" && p.Value is string id && failedIds.Contains(id)));
     }
 
     private static string PromptFile() =>

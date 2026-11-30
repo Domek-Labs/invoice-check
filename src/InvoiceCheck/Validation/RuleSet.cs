@@ -20,6 +20,7 @@ public sealed class RuleSet
     public const string InternalErrorReason = "The rule could not be completed (internal error).";
 
     private readonly IValidationRule[] _rules;
+    private readonly IReadOnlyList<IValidationRule> _readOnlyRules;
     private readonly ILogger<RuleSet> _logger;
 
     /// <summary>Creates a rule set that does not log. Throws <see cref="ArgumentException"/> on a null rule, an empty id or a duplicate id.</summary>
@@ -58,10 +59,11 @@ public sealed class RuleSet
         }
 
         _rules = [.. list.OrderBy(r => r.Id, StringComparer.Ordinal)];
+        _readOnlyRules = Array.AsReadOnly(_rules);
     }
 
-    /// <summary>The rules in the order they run: by id, ordinal.</summary>
-    public IReadOnlyList<IValidationRule> Rules => _rules;
+    /// <summary>The rules in the order they run: by id, ordinal. A read-only view; a cast cannot write into the set.</summary>
+    public IReadOnlyList<IValidationRule> Rules => _readOnlyRules;
 
     /// <summary>Runs every rule exactly once and returns the results ordered by rule id.</summary>
     public IReadOnlyList<RuleResult> Run(Invoice invoice, string sourceText)

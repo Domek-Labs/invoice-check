@@ -28,3 +28,4 @@ ADR 0003 makes `RuleSet` catch every exception a rule throws and turn it into a 
 - A user sees that a rule could not be completed, not why; the cause is in the application log with the rule id.
 - A `RuleSet` built without a logger loses the exception; tests that do not care use that constructor.
 - The reason text is part of the export and is fixed; changing it is a contract change.
+- `RuleSet.Rules` is now a read-only view of the rule list, not the internal array, because a caller that cast it to an array could otherwise swap rules past the constructor's checks for non-null rules, unique ids and ordinal order.

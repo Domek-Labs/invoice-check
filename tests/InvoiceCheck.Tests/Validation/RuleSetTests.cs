@@ -161,6 +161,18 @@ public class RuleSetTests
     }
 
     [Fact]
+    public void TheRuleListCannotBeWrittenThroughACast()
+    {
+        var set = new RuleSet([new FixedRule("a"), new FixedRule("b")]);
+
+        Assert.False(set.Rules is IValidationRule[]);
+        var list = Assert.IsAssignableFrom<IList<IValidationRule>>(set.Rules);
+        Assert.Throws<NotSupportedException>(() => list[0] = new FixedRule("z"));
+        Assert.Throws<NotSupportedException>(() => list.Add(new FixedRule("c")));
+        Assert.Equal(["a", "b"], set.Rules.Select(r => r.Id));
+    }
+
+    [Fact]
     public void ANullLoggerIsRejected()
     {
         Assert.Throws<ArgumentNullException>(() => new RuleSet([new FixedRule("a")], null!));
