@@ -65,7 +65,7 @@ These rules are textual; they make the quote small, local and owned by one field
   - a 2- or 3-line quote that spans the item's own line and the line of another item; the occurrence shares the item's own line with the description, so the value of the other item passes;
   - a short numeric quote, such as `1`, that matches inside another number on the item's own line (the `1` in `100,00`); occurrences are not bound to token boundaries;
   - a Description quote that occurs on several item lines, such as `20 %`; every one of those lines then counts as the item's line.
-- **A same-kind value whose partner is absent.** Rule 3 decides only when both values of a kind are present: the recipient's IBAN given as `Supplier.Iban`, with no `Recipient.Iban` extracted, passes.
+- **A same-kind value whose partner is absent or rejected.** Rule 3 decides only when the partner value of the same kind passed the checks of ADR 0007 and has at least one admissible occurrence (within 3 lines): the recipient's IBAN given as `Supplier.Iban`, with no `Recipient.Iban` extracted, or with one whose quote is not found, passes.
 - **A truncated partner that also occurs elsewhere.** If the partner value is cut short (`Ltd` as `Recipient.Name`) and its text also occurs at another place, a non-overlapping pair exists and rule 3 no longer fails the misassigned value (the recipient's name as `Supplier.Name`, review example 4).
 
 All of these pass the source-quote rule. In the demonstrated cases other rules often still make the report `NotValid` — the line-item arithmetic for a quantity or price from another item, the mandatory-fields rule for a missing value — but not always: the last two cases can end in a `Valid` report.
@@ -74,7 +74,7 @@ Closing these needs knowledge of what a field means on the page — labels, colu
 
 ## Limits of the approach
 
-Textual quote matching cannot bind a value to its field with certainty. Deterministic rules over the text layer can narrow the gap — make a quote short, local and not shared — but not close it: knowing that a number is the quantity of item 1, or that a name belongs to the supplier, needs layout (columns, blocks, positions) or semantics (labels and their meaning), which are out of scope here. The next lever is the extraction prompt: asking the model for short quotes that cover one field only, from the field's own line, removes most of the bypasses above at their source. That change and its measurement belong with the README and live-test work of issue #14.
+Textual quote matching cannot bind a value to its field with certainty. Deterministic rules over the text layer can narrow the gap — make a quote short, local and not shared — but not close it: knowing that a number is the quantity of item 1, or that a name belongs to the supplier, needs layout (columns, blocks, positions) or semantics (labels and their meaning), which are out of scope here. The next lever is the extraction prompt: asking the model for short quotes that cover one field only, from the field's own line, is expected to reduce the bypasses above at their source. Issue #32 makes that change, with the limits of rules 1 and 2 filled into the prompt from `MaxQuoteLength` and `MaxQuoteLines` (ADR 0011, amendment); the effect is expected, not measured — the live repeatability test of #14 is where it can be measured.
 
 ## Alternatives
 

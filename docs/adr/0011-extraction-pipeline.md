@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #9
 
+See also: amendment for #32 under "Prompt file" — the prompt asks for short quotes that support one field, with the limits of `docs/adr/0014-quote-scope.md` filled in from code.
+
 ## Context
 
 The parts exist separately: the PDF text reader (ADR 0008), the model client (ADR 0009), the domain records (ADR 0003) and the rules (ADR 0004–0007). One call has to turn a file into a report in which every value carries its verdict. Three things have to be decided on the way: the shape of the model's answer and how it maps back to the records, what happens when the answer does not fit, and how the report decides a value's status so that the leading decision holds — **the model never has the last word**: nothing is shown as valid that a rule did not positively check.
@@ -31,7 +33,9 @@ The system prompt states that rates are percentages (`20`, not `0.2`), that amou
 
 ### Prompt file
 
-The system prompt is `src/InvoiceCheck/Extraction/Prompts/extract-invoice.md`, an `EmbeddedResource` with the logical name `InvoiceCheck.Extraction.Prompts.extract-invoice.md`, so the single-file build carries it. `ExtractionPrompts.ExtractInvoice` is the one accessor. No prompt text is in C# source; a test reads the file and asserts that the accessor returns it, that the model client receives it, and that no `.cs` file under `src/` contains any of its sentences.
+The system prompt is `src/InvoiceCheck/Extraction/Prompts/extract-invoice.md`, an `EmbeddedResource` with the logical name `InvoiceCheck.Extraction.Prompts.extract-invoice.md`, so the single-file build carries it. `ExtractionPrompts.ExtractInvoice` is the one accessor. No prompt text is in C# source; a test reads the file and asserts that the accessor returns it with its placeholders filled (see the amendment below), that the model client receives that text, and that no `.cs` file under `src/` contains any of its sentences.
+
+**Amendment (#32): quote instructions and filled limits.** The prompt asks for each `sourceQuote` to be the shortest verbatim passage that contains the value — one line where possible, never more than `{{maxQuoteLines}}` lines and never more than `{{maxQuoteLength}}` characters — to support exactly one field, to come from the item's own line for a line item's quantity, unit price and net amount, and from the party's own block for supplier and recipient values; a value not printed on the invoice is `null` with a `null` quote. The two placeholders are the only ones in the file. `ExtractionPrompts.Fill(template, maxQuoteLength, maxQuoteLines)` replaces them in invariant culture and throws `InvalidOperationException` when any `{{…}}` remains; `ExtractionPrompts.ExtractInvoice` is the embedded file filled with `SourceQuoteRule.MaxQuoteLength` and `SourceQuoteRule.MaxQuoteLines`, so the limits the model is asked for are the limits rules 1 and 2 of ADR 0014 check, and the rule's reason `quote spans more than <n> lines` takes its number from the same constant. This adds a dependency from `Extraction` to `Validation` (`ExtractionPrompts` reads the two constants); `Validation` does not reference `Extraction`, so there is no cycle. The schema and the request body are unchanged. Alternatives: writing the numbers into the prompt file (prompt and rule could drift apart unnoticed); building the prompt in C# (puts prompt text into source, which this ADR excludes); making the limits configurable (rejected in ADR 0014). Whether a real model follows the instructions is measured by the live test of #14, not by the unit tests.
 
 ### Mapping back
 

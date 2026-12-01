@@ -116,14 +116,14 @@ A quote must also support exactly its own field. A value that passes the three c
 
 4. the normalised quote is longer than 160 characters → `quote too long (<n> characters, at most 160)`;
 5. no occurrence of the quote lies within 3 lines of the invoice text (lines end at `\r\n`, `\n`, `\r` or a page break `\f`; blank lines count) → `quote spans more than 3 lines`;
-6. two party values of the same kind — the names, the addresses, the VAT IDs or the IBANs of supplier and recipient — have no pair of non-overlapping occurrences, so one printing confirms both → `quote shared with <other path>` for each; the same text printed twice is fine;
+6. two party values of the same kind — the names, the addresses, the VAT IDs or the IBANs of supplier and recipient — have no pair of non-overlapping occurrences, so one printing confirms both → `quote shared with <other path>` for each; this applies only when the other value passed checks 1–3 and has an occurrence within 3 lines; the same text printed twice is fine;
 7. a line item's quantity, unit price or net amount has no occurrence on a line of that item's description → `quote not on the line of item <i>`; this applies only when the description itself passed checks 1–5.
 
 Checks 6 and 7 use only occurrences within 3 lines. Check 7 asks only for one shared line between any occurrence of the value's quote and any occurrence of the description's quote. These rules are textual and cannot bind a value to its field with certainty; the following still pass the source-quote rule:
 
 - a value from the right line but the wrong column, or a value cut short (`Sample` from `Sample Supplier Ltd`);
 - a value from another line item, through a 2- or 3-line quote that spans its own line and the other item's line, a short number that matches inside another number on its own line (`1` in `100,00`), or a description quote that occurs on several item lines;
-- a party value of one kind when the other party's value of that kind is missing (check 6 needs both);
+- a party value of one kind when the other party's value of that kind is missing, or failed checks 1–3, or has no occurrence within 3 lines (check 6 needs a partner that passed checks 1–3 and has such an occurrence);
 - a misassigned party value whose partner is cut short and also occurs elsewhere, so a non-overlapping pair exists.
 
 Other rules often still make such a report `NotValid` (line-item arithmetic, mandatory fields), but the last two can end in `Valid`. See `docs/adr/0014-quote-scope.md`.
@@ -176,7 +176,7 @@ Decision: `docs/adr/0009-model-endpoint-client.md`.
 `InvoiceCheckService.CheckAsync(Stream pdf, CancellationToken)` (`src/InvoiceCheck/Application/`) runs the whole pipeline:
 
 1. `PdfTextReader` reads the text of the PDF.
-2. `InvoiceExtractor` sends the system prompt (`src/InvoiceCheck/Extraction/Prompts/extract-invoice.md`, embedded in the build; the only place the prompt text lives), the invoice text and a JSON schema to the model endpoint. The model returns every field as `{ "value": …, "sourceQuote": … }`, with `null` where the invoice states nothing.
+2. `InvoiceExtractor` sends the system prompt (`src/InvoiceCheck/Extraction/Prompts/extract-invoice.md`, embedded in the build; the only place the prompt text lives), the invoice text and a JSON schema to the model endpoint. The model returns every field as `{ "value": …, "sourceQuote": … }`, with `null` where the invoice states nothing. The prompt asks for the shortest verbatim quote that contains the value — one line where possible, never more than 3 lines or 160 characters (the limits of checks 4 and 5, filled in from `SourceQuoteRule`) — supporting exactly one field: a line item's quantity, unit price and net amount from that item's line, supplier and recipient values from their own blocks. The source-quote rule still checks every quote; the prompt only makes a failing quote less likely.
 3. `InvoiceSchema` maps the answer to the domain records. Every property is required: an absent property, an unknown property, a wrong type, a date not in `yyyy-MM-dd` or a number out of range makes the answer **unreadable**. A property that is present with `null` is a missing value; a `null` list is empty.
 4. Every rule of the default rule set (`DefaultRules.Create()`: the nine rules in `RuleIds.cs`) checks the invoice against the text.
 

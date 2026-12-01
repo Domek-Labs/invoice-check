@@ -64,7 +64,7 @@ public class InvoiceCheckServiceTests
         var report = await Service(client).CheckAsync(pdf);
 
         var call = Assert.Single(client.Calls);
-        Assert.Equal(File.ReadAllText(PromptFile()), call.SystemPrompt);
+        Assert.Equal(FilledPromptFile(), call.SystemPrompt);
         Assert.Equal(report.SourceText, call.UserPrompt);
         Assert.Equal(InvoiceSchema.Json, call.JsonSchema);
         Assert.Equal(string.Join('\n', SampleInvoice.Lines), report.SourceText);
@@ -500,8 +500,9 @@ public class InvoiceCheckServiceTests
     [Fact]
     public void ThePromptExistsInExactlyOneFileAndIsLoadedFromIt()
     {
+        // The accessor returns the file with its placeholders filled from SourceQuoteRule.
         var prompt = File.ReadAllText(PromptFile());
-        Assert.Equal(prompt, ExtractionPrompts.ExtractInvoice);
+        Assert.Equal(FilledPromptFile(), ExtractionPrompts.ExtractInvoice);
 
         // No C# source carries any sentence of the prompt.
         var sentences = prompt.Split('\n').Select(l => l.Trim()).Where(l => l.Length >= 40).ToArray();
@@ -552,6 +553,9 @@ public class InvoiceCheckServiceTests
         Assert.All(errors, e => Assert.NotNull(e.Exception));
         Assert.Contains(errors, e => e.Properties.Any(p => p.Key == "RuleId" && p.Value is string id && failedIds.Contains(id)));
     }
+
+    private static string FilledPromptFile() =>
+        ExtractionPrompts.Fill(File.ReadAllText(PromptFile()), SourceQuoteRule.MaxQuoteLength, SourceQuoteRule.MaxQuoteLines);
 
     private static string PromptFile() =>
         Path.Combine(RepositoryRoot(), "src", "InvoiceCheck", "Extraction", "Prompts", "extract-invoice.md");
