@@ -12,9 +12,6 @@ public interface IValidationRule
     /// <summary>Stable, unique identifier of the rule; results are ordered by it (ordinal).</summary>
     string Id { get; }
 
-    /// <summary>What the rule checks, in English.</summary>
-    string Description { get; }
-
     /// <summary>Checks the invoice and returns a result carrying this rule's <see cref="Id"/>.</summary>
     RuleResult Check(Invoice invoice, string sourceText);
 }

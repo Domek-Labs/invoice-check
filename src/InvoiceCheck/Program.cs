@@ -24,7 +24,7 @@ builder.Services.AddModelClient(builder.Configuration);
 // once; rules hold no state. A throwing rule is logged with its rule id and shown with a fixed
 // reason. Decisions: docs/adr/0011-extraction-pipeline.md, docs/adr/0015-rule-error-reason.md
 builder.Services.AddSingleton<PdfTextReader>();
-builder.Services.AddSingleton(sp => new RuleSet(DefaultRules.Create().Rules, sp.GetRequiredService<ILogger<RuleSet>>()));
+builder.Services.AddSingleton(sp => DefaultRules.Create(sp.GetRequiredService<ILogger<RuleSet>>()));
 builder.Services.AddTransient<InvoiceExtractor>();
 builder.Services.AddTransient<InvoiceCheckService>();
 

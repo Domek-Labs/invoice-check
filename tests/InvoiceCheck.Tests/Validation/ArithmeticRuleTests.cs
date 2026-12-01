@@ -3,6 +3,7 @@ using System.Reflection;
 using InvoiceCheck.Domain;
 using InvoiceCheck.Validation;
 using InvoiceCheck.Validation.Rules;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace InvoiceCheck.Tests.Validation;
 
@@ -74,7 +75,7 @@ public class ArithmeticRuleTests
     public void ResultsCarryTheRuleIdInEveryStatus()
     {
         IValidationRule[] rules = [new LineItemAmountRule(), new TaxPerRateRule(), new NetTotalRule(), new TaxTotalRule(), new GrossTotalRule()];
-        var set = new RuleSet(rules);
+        var set = new RuleSet(rules, NullLogger<RuleSet>.Instance);
 
         var results = set.Run(new Invoice([]), string.Empty);
 

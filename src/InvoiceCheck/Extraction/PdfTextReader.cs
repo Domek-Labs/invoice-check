@@ -26,11 +26,6 @@ public sealed class PdfTextReader
     /// </summary>
     public const double BaselineTolerance = 1.0;
 
-    private static readonly byte[] PdfHeader = "%PDF-"u8.ToArray();
-
-    // A PDF header may be preceded by up to 1024 bytes of junk (ISO 32000-1, Annex H.3).
-    private const int HeaderSearchLength = 1024;
-
     /// <summary>
     /// Reads the stream to the end (without disposing it) and returns the text of all pages.
     /// </summary>
@@ -42,7 +37,7 @@ public sealed class PdfTextReader
         ArgumentNullException.ThrowIfNull(pdf);
 
         var bytes = ReadAll(pdf);
-        if (!HasPdfHeader(bytes))
+        if (!StartsWithPdfHeader(bytes))
         {
             throw new InvoiceReadException(InvoiceReadException.NotAPdfMessage);
         }
@@ -69,17 +64,32 @@ public sealed class PdfTextReader
         return text;
     }
 
+    /// <summary>
+    /// <c>true</c> when <paramref name="bytes"/> start with <c>%PDF-</c> at byte 0. The one check
+    /// of whether bytes are a PDF: the reader and the upload page both use it. Leading bytes
+    /// before the header are not accepted, although ISO 32000-1 tolerates some: an invoice
+    /// produced by software does not carry them.
+    /// </summary>
+    public static bool StartsWithPdfHeader(ReadOnlySpan<byte> bytes) => bytes.StartsWith("%PDF-"u8);
+
+    // A memory stream at its start that exposes its whole buffer (the upload page hands one over)
+    // is used as it is, without a copy; any other stream is copied once.
     private static byte[] ReadAll(Stream pdf)
     {
+        if (pdf is MemoryStream memory
+            && memory.Position == 0
+            && memory.TryGetBuffer(out var exposed)
+            && exposed.Array is { } array
+            && exposed.Offset == 0
+            && exposed.Count == array.Length)
+        {
+            memory.Position = memory.Length;
+            return array;
+        }
+
         using var buffer = new MemoryStream();
         pdf.CopyTo(buffer);
         return buffer.ToArray();
-    }
-
-    private static bool HasPdfHeader(byte[] bytes)
-    {
-        var window = bytes.AsSpan(0, Math.Min(bytes.Length, HeaderSearchLength));
-        return window.IndexOf(PdfHeader) >= 0;
     }
 
     private static string ExtractText(byte[] bytes)

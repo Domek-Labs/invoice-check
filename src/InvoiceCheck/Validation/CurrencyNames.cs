@@ -1,12 +1,12 @@
 namespace InvoiceCheck.Validation;
 
 /// <summary>
-/// Currency names and the ISO 4217 code each stands for (amendment of 2026-12-01 in ADR 0007),
+/// Currency names and the ISO 4217 code each stands for (ADR 0007),
 /// shared by the source-quote rule (matching a value against its quote) and the mandatory-fields
 /// rule (recognising EUR). A plain "Dollar", "Pound" or "Franc" names more than one currency and
 /// is deliberately absent. In a quote a name matches only as a whole word, so "Eurozone" does
 /// not contain "Euro"; that matching stays in the source-quote rule.
-/// Decision: docs/adr/0007-model-proposes-code-decides.md (amendment of 2026-12-01),
+/// Decision: docs/adr/0007-model-proposes-code-decides.md (currency names),
 /// docs/adr/0019-typed-field-path.md (dependency direction)
 /// </summary>
 public static class CurrencyNames

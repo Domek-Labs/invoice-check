@@ -173,6 +173,30 @@ public class PdfTextReaderTests
     }
 
     [Fact]
+    public void BytesBeforeThePdfHeaderAreRejectedAsNotAPdf()
+    {
+        var pdf = FixturePdf.TwoPages();
+        var prefixed = Encoding.ASCII.GetBytes("junk\n").Concat(pdf).ToArray();
+
+        var e = Assert.Throws<InvoiceReadException>(() => Read(prefixed));
+
+        Assert.Equal("This file could not be read as a PDF.", e.Message);
+        Assert.Null(e.InnerException);
+        Assert.False(PdfTextReader.StartsWithPdfHeader(prefixed));
+        Assert.True(PdfTextReader.StartsWithPdfHeader(pdf));
+    }
+
+    [Fact]
+    public void AStreamExposingItsBufferGivesTheSameTextAndIsReadToTheEnd()
+    {
+        var pdf = FixturePdf.TwoPages();
+        using var exposed = new MemoryStream(pdf, 0, pdf.Length, writable: false, publiclyVisible: true);
+
+        Assert.Equal(Read(pdf), reader.Read(exposed));
+        Assert.Equal(exposed.Length, exposed.Position);
+    }
+
+    [Fact]
     public void EmptyStreamRaisesInvoiceReadException()
     {
         var e = Assert.Throws<InvoiceReadException>(() => Read([]));

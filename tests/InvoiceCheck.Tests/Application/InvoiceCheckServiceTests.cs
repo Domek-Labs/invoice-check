@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace InvoiceCheck.Tests.Application;
 
@@ -389,7 +390,7 @@ public class InvoiceCheckServiceTests
     {
         var rules = new RuleSet(DefaultRules.Create().Rules
             .Where(r => r.Id != RuleIds.SourceQuote)
-            .Append(new ThrowingRule(RuleIds.SourceQuote)));
+            .Append(new ThrowingRule(RuleIds.SourceQuote)), NullLogger<RuleSet>.Instance);
         var answer = SampleInvoice.Answer();
         answer["recipient"]!["address"] = new JsonObject { ["value"] = null, ["sourceQuote"] = null };
 
@@ -412,7 +413,7 @@ public class InvoiceCheckServiceTests
     [Fact]
     public async Task WithoutASourceQuoteResultEveryValueIsUnchecked()
     {
-        var rules = new RuleSet(DefaultRules.Create().Rules.Where(r => r.Id != RuleIds.SourceQuote));
+        var rules = new RuleSet(DefaultRules.Create().Rules.Where(r => r.Id != RuleIds.SourceQuote), NullLogger<RuleSet>.Instance);
 
         var report = await Check(SampleInvoice.Answer(), rules);
 
@@ -725,8 +726,6 @@ public class InvoiceCheckServiceTests
     private sealed class ThrowingRule(string id) : IValidationRule
     {
         public string Id => id;
-
-        public string Description => "Throws, to test the hard gate.";
 
         public RuleResult Check(Invoice invoice, string sourceText) => throw new InvalidOperationException("boom");
     }

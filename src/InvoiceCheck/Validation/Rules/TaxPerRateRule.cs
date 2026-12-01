@@ -14,9 +14,6 @@ public sealed class TaxPerRateRule : IValidationRule
     public string Id => RuleIds.TaxPerRate;
 
     /// <inheritdoc />
-    public string Description => "Each tax line's tax equals its net amount times its rate in percent.";
-
-    /// <inheritdoc />
     public RuleResult Check(Invoice invoice, string sourceText)
     {
         ArgumentNullException.ThrowIfNull(invoice);
@@ -25,25 +22,8 @@ public sealed class TaxPerRateRule : IValidationRule
         for (var i = 0; i < invoice.TaxBreakdown.Count; i++)
         {
             var line = invoice.TaxBreakdown[i];
-            var missing = new List<string>();
-            if (line.Net.Value is null)
+            if (check.SkipIfMissing(i, ("net", line.Net.Value), ("rate", line.Rate.Value), ("tax", line.Tax.Value)))
             {
-                missing.Add("net");
-            }
-
-            if (line.Rate.Value is null)
-            {
-                missing.Add("rate");
-            }
-
-            if (line.Tax.Value is null)
-            {
-                missing.Add("tax");
-            }
-
-            if (missing.Count > 0)
-            {
-                check.Skip(i, missing);
                 continue;
             }
 

@@ -1,6 +1,8 @@
 using InvoiceCheck.Domain;
+using InvoiceCheck.Tests.Fixtures;
 using InvoiceCheck.Validation;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace InvoiceCheck.Tests.Validation;
 
@@ -14,8 +16,6 @@ public class RuleSetTests
 
         public string Id => id;
 
-        public string Description => "Returns a fixed status.";
-
         public RuleResult Check(Invoice invoice, string sourceText)
         {
             Calls++;
@@ -28,8 +28,6 @@ public class RuleSetTests
         public int Calls { get; private set; }
 
         public string Id => id;
-
-        public string Description => "Always throws.";
 
         public RuleResult Check(Invoice invoice, string sourceText)
         {
@@ -57,29 +55,11 @@ public class RuleSetTests
         }
     }
 
-    private sealed class WrongIdRule : IValidationRule
-    {
-        public string Id => "own-id";
-
-        public string Description => "Reports under another id.";
-
-        public RuleResult Check(Invoice invoice, string sourceText) => new("other-id", RuleStatus.Pass, "ok");
-    }
-
-    private sealed class NullResultRule : IValidationRule
-    {
-        public string Id => "null-result";
-
-        public string Description => "Returns null despite the contract.";
-
-        public RuleResult Check(Invoice invoice, string sourceText) => null!;
-    }
-
     [Fact]
     public void RunsEveryRuleExactlyOnce()
     {
         var rules = new[] { new FixedRule("b"), new FixedRule("a"), new FixedRule("c") };
-        var set = new RuleSet(rules);
+        var set = new RuleSet(rules, NullLogger<RuleSet>.Instance);
 
         var results = set.Run(EmptyInvoice, "source");
 
@@ -91,7 +71,7 @@ public class RuleSetTests
     public void ResultsAreOrderedByRuleIdOrdinal()
     {
         // Ordinal: upper case sorts before lower case, digits before letters.
-        var set = new RuleSet([new FixedRule("b"), new FixedRule("a"), new FixedRule("B"), new FixedRule("10"), new FixedRule("2")]);
+        var set = new RuleSet([new FixedRule("b"), new FixedRule("a"), new FixedRule("B"), new FixedRule("10"), new FixedRule("2")], NullLogger<RuleSet>.Instance);
 
         var results = set.Run(EmptyInvoice, "source");
 
@@ -104,7 +84,7 @@ public class RuleSetTests
     {
         var thrower = new ThrowingRule("a-throws");
         var after = new FixedRule("b-after");
-        var set = new RuleSet([after, thrower]);
+        var set = new RuleSet([after, thrower], NullLogger<RuleSet>.Instance);
 
         var results = set.Run(EmptyInvoice, "source");
 
@@ -163,7 +143,7 @@ public class RuleSetTests
     [Fact]
     public void TheRuleListCannotBeWrittenThroughACast()
     {
-        var set = new RuleSet([new FixedRule("a"), new FixedRule("b")]);
+        var set = new RuleSet([new FixedRule("a"), new FixedRule("b")], NullLogger<RuleSet>.Instance);
 
         Assert.False(set.Rules is IValidationRule[]);
         var list = Assert.IsAssignableFrom<IList<IValidationRule>>(set.Rules);
@@ -181,7 +161,7 @@ public class RuleSetTests
     [Fact]
     public void DuplicateRuleIdsAreRejected()
     {
-        var ex = Assert.Throws<ArgumentException>(() => new RuleSet([new FixedRule("same"), new FixedRule("same")]));
+        var ex = Assert.Throws<ArgumentException>(() => new RuleSet([new FixedRule("same"), new FixedRule("same")], NullLogger<RuleSet>.Instance));
 
         Assert.Contains("same", ex.Message);
     }
@@ -189,7 +169,7 @@ public class RuleSetTests
     [Fact]
     public void IdsDifferingOnlyInCaseAreDistinct()
     {
-        var set = new RuleSet([new FixedRule("a"), new FixedRule("A")]);
+        var set = new RuleSet([new FixedRule("a"), new FixedRule("A")], NullLogger<RuleSet>.Instance);
 
         Assert.Equal(2, set.Run(EmptyInvoice, "source").Count);
     }
@@ -197,31 +177,41 @@ public class RuleSetTests
     [Fact]
     public void EmptyRuleIdIsRejected()
     {
-        Assert.Throws<ArgumentException>(() => new RuleSet([new FixedRule(" ")]));
+        Assert.Throws<ArgumentException>(() => new RuleSet([new FixedRule(" ")], NullLogger<RuleSet>.Instance));
+    }
+
+    // A rule that returns null or a result under another id is a programming error; the rule set
+    // does not guard against it at run time, these two tests catch it for every default rule.
+    [Fact]
+    public void EveryDefaultRuleReturnsAResultUnderItsOwnIdForAFullInvoice()
+    {
+        var invoice = UnplacedInvoice.Invoice();
+
+        foreach (var rule in DefaultRules.Create().Rules)
+        {
+            var result = rule.Check(invoice, UnplacedInvoice.Source);
+
+            Assert.NotNull(result);
+            Assert.Equal(rule.Id, result.RuleId);
+        }
     }
 
     [Fact]
-    public void ResultUnderAnotherIdBecomesFailForTheRule()
+    public void EveryDefaultRuleReturnsAResultUnderItsOwnIdForAnEmptyInvoice()
     {
-        var result = Assert.Single(new RuleSet([new WrongIdRule()]).Run(EmptyInvoice, "source"));
+        foreach (var rule in DefaultRules.Create().Rules)
+        {
+            var result = rule.Check(EmptyInvoice, string.Empty);
 
-        Assert.Equal("own-id", result.RuleId);
-        Assert.Equal(RuleStatus.Fail, result.Status);
-    }
-
-    [Fact]
-    public void NullResultBecomesFailForTheRule()
-    {
-        var result = Assert.Single(new RuleSet([new NullResultRule()]).Run(EmptyInvoice, "source"));
-
-        Assert.Equal("null-result", result.RuleId);
-        Assert.Equal(RuleStatus.Fail, result.Status);
+            Assert.NotNull(result);
+            Assert.Equal(rule.Id, result.RuleId);
+        }
     }
 
     [Fact]
     public void EmptyRuleSetReturnsNoResults()
     {
-        Assert.Empty(new RuleSet([]).Run(EmptyInvoice, "source"));
+        Assert.Empty(new RuleSet([], NullLogger<RuleSet>.Instance).Run(EmptyInvoice, "source"));
     }
 
     [Fact]
@@ -267,7 +257,7 @@ public class RuleSetTests
     {
         var rule = new FieldsRule();
 
-        var result = Assert.Single(new RuleSet([rule]).Run(EmptyInvoice, "source"));
+        var result = Assert.Single(new RuleSet([rule], NullLogger<RuleSet>.Instance).Run(EmptyInvoice, "source"));
 
         Assert.Equal(["A", "B"], result.Fields);
         Assert.Equal("A", result.Field);
@@ -276,8 +266,6 @@ public class RuleSetTests
     private sealed class FieldsRule : IValidationRule
     {
         public string Id => "fields";
-
-        public string Description => "Fails on two fields.";
 
         public RuleResult Check(Invoice invoice, string sourceText) => RuleResult.ForFields(Id, RuleStatus.Fail, "two", ["A", "B"]);
     }
@@ -292,7 +280,7 @@ public class RuleSetTests
         Assert.Equal(typeof(RuleResult), check.ReturnType);
         Assert.Equal([typeof(Invoice), typeof(string)], check.GetParameters().Select(p => p.ParameterType));
         Assert.Equal(
-            [nameof(IValidationRule.Description), nameof(IValidationRule.Id)],
-            typeof(IValidationRule).GetProperties().Select(p => p.Name).Order(StringComparer.Ordinal));
+            [nameof(IValidationRule.Id)],
+            typeof(IValidationRule).GetProperties().Select(p => p.Name));
     }
 }

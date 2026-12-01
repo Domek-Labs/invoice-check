@@ -22,7 +22,7 @@ namespace InvoiceCheck.Application;
 /// <c>-12.50</c> stays a number. An unreadable report has the header only.</item>
 /// </list>
 /// The API key is not part of a report, so it can never appear in a download.
-/// Decision: docs/adr/0013-session-settings-and-export.md (amendment of 2026-12-01: unplaced values)
+/// Decision: docs/adr/0013-session-settings-and-export.md (unplaced values)
 /// </summary>
 public static class ReportExporter
 {

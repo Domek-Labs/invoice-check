@@ -33,7 +33,7 @@ public sealed record Invoice(IReadOnlyList<LineItem> LineItems)
     /// reference). Presence only: code never judges whether the exemption applies. With an empty
     /// <see cref="TaxBreakdown"/> it stands in for the tax breakdown (mandatory fields) and lets
     /// the gross total be checked against the net total with no tax.
-    /// Decision: docs/adr/0003-invoice-model-and-rule-contract.md (amendment of 2026-12-01)
+    /// Decision: docs/adr/0003-invoice-model-and-rule-contract.md (tax exemption note)
     /// </summary>
     public Extracted<string?> TaxExemptionNote { get; init; } = Extracted<string?>.Missing;
 
@@ -83,7 +83,7 @@ public sealed record LineItem
     /// <c>%</c>). A unit of <c>%</c> makes the quantity a percentage of the unit price in
     /// <c>line-item-amount</c>.
     /// Decision: docs/adr/0003-invoice-model-and-rule-contract.md, docs/adr/0004-arithmetic-rules.md
-    /// (amendments of 2026-12-01, unit)
+    /// (unit)
     /// </summary>
     public Extracted<string?> Unit { get; init; } = Extracted<string?>.Missing;
 

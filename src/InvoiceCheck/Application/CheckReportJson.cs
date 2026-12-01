@@ -18,7 +18,7 @@ namespace InvoiceCheck.Application;
 /// </code>
 /// <c>unplaced</c> is written on every result, empty when the rule reports no unplaced path.
 /// Decision: docs/adr/0011-extraction-pipeline.md,
-/// docs/adr/0013-session-settings-and-export.md (amendment of 2026-12-01: <c>unplaced</c>)
+/// docs/adr/0013-session-settings-and-export.md (<c>unplaced</c>)
 /// </summary>
 public static class CheckReportJson
 {

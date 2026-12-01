@@ -7,7 +7,7 @@ namespace InvoiceCheck.Validation.Rules;
 /// otherwise at least one checked line → Pass; no checked line → NotApplicable. Line numbers are
 /// 1-based in the reason, <c>Field</c> and <c>Fields</c>. A failing line may carry a label after
 /// its number in the reason (<c>line 2 (percent)</c>); <c>Field</c> and <c>Fields</c> stay the same.
-/// Decision: docs/adr/0004-arithmetic-rules.md (line label: amendment of 2026-12-01, unit),
+/// Decision: docs/adr/0004-arithmetic-rules.md (line label, unit),
 /// docs/adr/0007-model-proposes-code-decides.md (<c>Fields</c>)
 /// </summary>
 internal sealed class PerLineCheck(string ruleId, string lineNoun, Func<int, FieldPath> fieldOf)
@@ -17,9 +17,22 @@ internal sealed class PerLineCheck(string ruleId, string lineNoun, Func<int, Fie
     private readonly List<string> _failingFields = [];
     private int _checked;
 
-    /// <summary>Records a line that could not be checked because the named inputs are missing.</summary>
-    public void Skip(int index, IReadOnlyList<string> missing) =>
+    /// <summary>
+    /// Records the line as skipped when any of <paramref name="inputs"/> is missing and returns
+    /// <c>true</c> then; the reason names the missing inputs in the given order.
+    /// <paramref name="index"/> is 0-based.
+    /// </summary>
+    public bool SkipIfMissing(int index, params (string Name, decimal? Value)[] inputs)
+    {
+        var missing = inputs.Where(input => input.Value is null).Select(input => input.Name).ToList();
+        if (missing.Count == 0)
+        {
+            return false;
+        }
+
         _skipped.Add($"{Amounts.JoinNames(missing)} missing ({lineNoun} {index + 1})");
+        return true;
+    }
 
     /// <summary>
     /// Records a checked line; <paramref name="index"/> is 0-based. <paramref name="label"/>,

@@ -35,7 +35,7 @@ public sealed record InvoiceParseResult(Invoice? Invoice, string? UnreadableReas
 /// first, then unknown ones. Culture-independent.
 /// </para>
 /// Decision: docs/adr/0011-extraction-pipeline.md, docs/adr/0003-invoice-model-and-rule-contract.md
-/// (amendments of 2026-12-01: tax exemption note, unit)
+/// (tax exemption note, unit)
 /// </summary>
 public static class InvoiceSchema
 {

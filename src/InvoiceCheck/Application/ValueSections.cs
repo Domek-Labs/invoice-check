@@ -6,8 +6,7 @@ namespace InvoiceCheck.Application;
 /// The section a value path belongs to: parties (<c>Supplier.*</c>, <c>Recipient.*</c>), header
 /// (<c>Number</c>, <c>IssueDate</c>, <c>Currency</c>), line items (<c>LineItems[i].*</c>) and
 /// totals (<c>TaxExemptionNote</c>, <c>TaxBreakdown[i].*</c>, <c>NetTotal</c>, <c>TaxTotal</c>,
-/// <c>GrossTotal</c>; the note stands in for the tax breakdown, ADR 0003 amendment of
-/// 2026-12-01). Any other string, including a bare <c>LineItems</c> or <c>TaxBreakdown</c> and a
+/// <c>GrossTotal</c>; the note stands in for the tax breakdown, ADR 0003). Any other string, including a bare <c>LineItems</c> or <c>TaxBreakdown</c> and a
 /// string that is no field path, goes to "Other values" and never throws, so no value is ever
 /// dropped. The result page groups by it and the CSV download writes it, so both show the same
 /// section.

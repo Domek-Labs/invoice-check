@@ -17,7 +17,7 @@ namespace InvoiceCheck.Pages;
 /// The API key is never rendered, not even the posted one: the page says only whether a key is set,
 /// and the key input is always empty. An empty key field keeps the current key; <c>Clear API key</c>
 /// removes it. The base URL is shown without user info and query (<see cref="DisplayBaseUrl"/>).
-/// A base URL with a query or fragment is rejected (ADR 0016). Amendment (ADR 0016): the saving rule
+/// A base URL with a query or fragment is rejected (ADR 0016). The saving rule (ADR 0016)
 /// still keeps a configured URL whose redacted display is posted unchanged, a query included; such a
 /// URL then fails at call time with a <c>Model:BaseUrl</c> configuration error that never repeats
 /// the URL.
@@ -155,7 +155,7 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
 
         // The page shows the current base URL redacted. Posting that display unchanged keeps the
         // current URL, including user info or a query the page never showed. A kept query makes the
-        // next call fail with a Model:BaseUrl configuration error (amendment, docs/adr/0016-base-url-shape.md).
+        // next call fail with a Model:BaseUrl configuration error (docs/adr/0016-base-url-shape.md).
         if (baseUrl == DisplayBaseUrl(current.BaseUrl))
         {
             baseUrl = current.BaseUrl;
