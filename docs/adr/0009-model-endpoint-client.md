@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #8
 
+Amended by: `docs/adr/0016-base-url-shape.md` (#30): a base URL carries no query and no fragment, and the request address is joined as a URI.
+
 ## Context
 
 The model that extracts the invoice fields may run on the user's own hardware or behind a cloud API. Both speak the OpenAI chat completions protocol, and many support structured output with a JSON schema. The tool must work with any such endpoint, chosen by configuration only, and must not ship an endpoint, a model or a key of its own: a default would point every installation at one particular machine or product. The API key is a secret and must not leak through error messages or logs. The settings page (#12) will change the endpoint for the running session, so the options cannot be fixed at start-up.
@@ -37,13 +39,14 @@ Checked at call time, before any request, in this order:
 1. empty or blank `BaseUrl` → `ModelConfigurationException("Model:BaseUrl is not set")`;
 2. empty or blank `Model` → `Model:Model is not set`;
 3. `BaseUrl` not an absolute `http` or `https` URI → `Model:BaseUrl is not an absolute http or https URL`;
-4. `TimeoutSeconds` zero or negative → `Model:TimeoutSeconds must be greater than zero`.
+4. `BaseUrl` containing `?` or `#` → `Model:BaseUrl must not contain a query or fragment ('?' or '#')` (added by ADR 0016);
+5. `TimeoutSeconds` zero or negative → `Model:TimeoutSeconds must be greater than zero`.
 
 An empty `ApiKey` is valid, because local endpoints usually need none. A `jsonSchema` that is not valid JSON raises `ArgumentException` before any request.
 
 ### Request shape
 
-`OpenAiCompatibleClient` sends `POST` to `BaseUrl` with a trailing `/` ensured, followed by `chat/completions`, so `…/v1` and `…/v1/` give the same URI. The body is built with `System.Text.Json`, which writes numbers culture-independently:
+`OpenAiCompatibleClient` sends `POST` to `BaseUrl` with a trailing `/` ensured, followed by `chat/completions`, so `…/v1` and `…/v1/` give the same URI. Since ADR 0016 the `/` is added to the parsed path, not to the raw string, and `chat/completions` is joined with `new Uri(baseUri, "chat/completions")`. The body is built with `System.Text.Json`, which writes numbers culture-independently:
 
 ```json
 {

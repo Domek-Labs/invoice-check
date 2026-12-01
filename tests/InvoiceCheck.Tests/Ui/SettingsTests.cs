@@ -160,6 +160,11 @@ public partial class SettingsTests
     [InlineData("llm.test/v1", null, SettingsModel.BaseUrlInvalidMessage)]
     [InlineData("ftp://llm.test/v1", null, SettingsModel.BaseUrlInvalidMessage)]
     [InlineData("", null, SettingsModel.BaseUrlInvalidMessage)]
+    [InlineData("https://llm.test/v1?x=1", null, SettingsModel.BaseUrlQueryMessage)]
+    [InlineData("https://llm.test/v1#f", null, SettingsModel.BaseUrlQueryMessage)]
+    [InlineData("https://llm.test/v1?", null, SettingsModel.BaseUrlQueryMessage)]
+    [InlineData("https://llm.test/v1#", null, SettingsModel.BaseUrlQueryMessage)]
+    [InlineData("https://user:pass@llm.test/v1?x=1", null, SettingsModel.BaseUrlUserInfoMessage)]
     [InlineData(null, "3", SettingsModel.TemperatureInvalidMessage)]
     [InlineData(null, "-0.1", SettingsModel.TemperatureInvalidMessage)]
     [InlineData(null, "0,5", SettingsModel.TemperatureInvalidMessage)]
@@ -321,6 +326,26 @@ public partial class SettingsTests
         Assert.Equal(ConfiguredWithCredentials, app.Options.Current.BaseUrl);
         Assert.Equal("session-model", app.Options.Current.Model);
         Assert.DoesNotContain("pw-4711", html, StringComparison.Ordinal);
+    }
+
+    // Amendment of the saving rule by docs/adr/0016-base-url-shape.md: the kept configured URL still
+    // carries its query, so the next call fails with a Model:BaseUrl configuration error that
+    // repeats nothing of the URL, and no request is sent.
+    [Fact]
+    public async Task AKeptConfiguredBaseUrlWithAQueryFailsAtCallTimeWithoutShowingTheUrl()
+    {
+        using var app = new SettingsApp(baseUrl: ConfiguredWithCredentials);
+        using var client = app.Client();
+
+        await Post(client, "/Settings", ValidForm(baseUrl: "https://configured.test/v1"));
+        var html = WebUtility.HtmlDecode(await (await Post(client, "/Settings?handler=Test", [])).Content.ReadAsStringAsync());
+
+        Assert.Equal(ConfiguredWithCredentials, app.Options.Current.BaseUrl);
+        Assert.Contains(OpenAiCompatibleClient.BaseUrlQueryOrFragmentMessage, html, StringComparison.Ordinal);
+        Assert.DoesNotContain("q-4711", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("pw-4711", html, StringComparison.Ordinal);
+        Assert.Empty(app.Handler.Requests);
+        Assert.All(app.Logs.Lines, line => Assert.DoesNotContain("4711", line, StringComparison.Ordinal));
     }
 
     [Fact]

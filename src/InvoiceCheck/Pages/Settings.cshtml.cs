@@ -17,8 +17,12 @@ namespace InvoiceCheck.Pages;
 /// The API key is never rendered, not even the posted one: the page says only whether a key is set,
 /// and the key input is always empty. An empty key field keeps the current key; <c>Clear API key</c>
 /// removes it. The base URL is shown without user info and query (<see cref="DisplayBaseUrl"/>).
+/// A base URL with a query or fragment is rejected (ADR 0016). Amendment (ADR 0016): the saving rule
+/// still keeps a configured URL whose redacted display is posted unchanged, a query included; such a
+/// URL then fails at call time with a <c>Model:BaseUrl</c> configuration error that never repeats
+/// the URL.
 /// Nothing is written to disk.
-/// Decision: docs/adr/0013-session-settings-and-export.md
+/// Decision: docs/adr/0013-session-settings-and-export.md, docs/adr/0016-base-url-shape.md
 /// </summary>
 public sealed class SettingsModel(SessionModelOptionsProvider options, IModelClient modelClient) : PageModel
 {
@@ -36,6 +40,12 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
 
     /// <summary>Message for a base URL that carries user name or password.</summary>
     public const string BaseUrlUserInfoMessage = "The URL must not contain a user name or password. Use the API key field instead.";
+
+    /// <summary>
+    /// Message for a base URL that carries a query or fragment (<c>?</c> or <c>#</c>).
+    /// Decision: docs/adr/0016-base-url-shape.md
+    /// </summary>
+    public const string BaseUrlQueryMessage = "The URL must not contain a query or fragment ('?' or '#'). Enter scheme, host, port and path only.";
 
     /// <summary>Message for a temperature outside 0–2.</summary>
     public const string TemperatureInvalidMessage = "Enter a number from 0 to 2, with a dot as decimal mark.";
@@ -144,7 +154,8 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
         var current = options.Current;
 
         // The page shows the current base URL redacted. Posting that display unchanged keeps the
-        // current URL, including user info or a query the page never showed.
+        // current URL, including user info or a query the page never showed. A kept query makes the
+        // next call fail with a Model:BaseUrl configuration error (amendment, docs/adr/0016-base-url-shape.md).
         if (baseUrl == DisplayBaseUrl(current.BaseUrl))
         {
             baseUrl = current.BaseUrl;
@@ -197,7 +208,10 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
 
     /// <summary>
     /// <c>null</c> when <paramref name="baseUrl"/> is an absolute http or https URL without user
-    /// info; otherwise the message to show.
+    /// info, query or fragment; otherwise the one message to show. User info is checked before the
+    /// query, so a URL with both gets the user-info message. A <c>?</c> or <c>#</c> anywhere in the
+    /// raw string counts, an empty query or fragment included.
+    /// Decision: docs/adr/0013-session-settings-and-export.md, docs/adr/0016-base-url-shape.md
     /// </summary>
     public static string? ValidateBaseUrl(string baseUrl)
     {
@@ -207,7 +221,12 @@ public sealed class SettingsModel(SessionModelOptionsProvider options, IModelCli
             return BaseUrlInvalidMessage;
         }
 
-        return uri.UserInfo.Length > 0 ? BaseUrlUserInfoMessage : null;
+        if (uri.UserInfo.Length > 0)
+        {
+            return BaseUrlUserInfoMessage;
+        }
+
+        return OpenAiCompatibleClient.HasQueryOrFragment(baseUrl) ? BaseUrlQueryMessage : null;
     }
 
     /// <summary>
