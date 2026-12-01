@@ -151,7 +151,7 @@ export INVOICECHECK_MODEL__MODEL=<model-name>
 export INVOICECHECK_MODEL__APIKEY=<api-key>   # omit for an endpoint without a key
 ```
 
-`OpenAiCompatibleClient` (`src/InvoiceCheck/Extraction/`) reads the options on every call, so a change takes effect on the next call. An empty or invalid `Model:BaseUrl` or an empty `Model:Model` raises `ModelConfigurationException` naming the key (`Model:BaseUrl is not set`). A failed call raises `ModelCallException` with a short cause — `Model endpoint returned HTTP <code>`, `Model endpoint did not answer within <n> s`, `Model endpoint could not be reached`, `Model endpoint response has no choices[0].message.content`, `Model answer is not valid JSON`; cancelling the call raises `OperationCanceledException`. The API key never appears in a message or a log line, and the response body is never shown. There are no retries. The upload shows these causes on the start page (see "Checking an invoice in the UI").
+`OpenAiCompatibleClient` (`src/InvoiceCheck/Extraction/`) reads the options on every call, so a change takes effect on the next call. An empty or invalid `Model:BaseUrl` or an empty `Model:Model` raises `ModelConfigurationException` naming the key (`Model:BaseUrl is not set`). A failed call raises `ModelCallException` with a short cause — `Model endpoint returned HTTP <code>`, `Model endpoint did not answer within <n> s`, `Model endpoint could not be reached`, `Model endpoint response has no choices[0].message.content`, `Model answer is not valid JSON`; cancelling the call raises `OperationCanceledException`. The API key never appears in a message or a log line, and the response body is never shown. The endpoint is logged at `Debug` with scheme, host, port and path only, so user info in a configured base URL (`https://user:pass@…`) never reaches the log. There are no retries. The upload shows these causes on the start page (see "Checking an invoice in the UI").
 
 Decision: `docs/adr/0009-model-endpoint-client.md`.
 
@@ -194,9 +194,26 @@ On the start page, choose **one PDF of at most 10 MB** and press **Check invoice
   | `Not applicable` | A rule could not be applied to this invoice. |
 
 - **Results are kept in memory only**: the last 20 per running app, nothing on disk. An older result link or one from before a restart shows `This result is no longer available. Please upload the file again.` (HTTP 404).
-- **Errors** appear above the form as a short message, never as a stack trace: the reader's message for a file without a text layer or an unreadable PDF, `The model endpoint is not configured correctly: <key and problem>. Open Settings.`, `The model could not be reached: <cause>`, or `Something went wrong while checking this invoice.` (the details go to the log). The Settings page follows in a later version; until then its link leads to a "not found" page.
+- **Errors** appear above the form as a short message, never as a stack trace: the reader's message for a file without a text layer or an unreadable PDF, `The model endpoint is not configured correctly: <key and problem>. Open Settings.`, `The model could not be reached: <cause>`, or `Something went wrong while checking this invoice.` (the details go to the log). A configuration error links to the Settings page (see "Settings and downloads").
 
 Decision: `docs/adr/0012-upload-and-result-view.md`.
+
+## Settings and downloads
+
+**Settings** (`/Settings`, linked in the header of every page) shows the model endpoint in effect: whether it comes from the configuration or from this session, base URL, model, temperature, timeout, and `API key: set` or `API key: not set`. The key itself is never shown, not even after saving. The base URL is shown as `scheme://host[:port]/path`: a user name, password or query in a configured base URL never appears on the page. Saving with that shown URL unchanged keeps the configured URL as it is, credentials included; an edited URL replaces it.
+
+- **Change for this session.** Edit base URL, model, temperature, timeout or key and press **Save for this session**; the next model call uses the new values. The base URL must be an absolute `http` or `https` URL without user name or password, the temperature a number from 0 to 2 with a dot as decimal mark, the timeout 1 to 600 seconds. Invalid input shows a message per field and changes nothing. An empty key field keeps the current key; **Clear API key** removes it.
+- **Not written to disk.** Changes are kept in memory only and are gone after a restart. **Reset to configuration** drops them at once. To change the endpoint permanently, edit the `Model` section of the `appsettings.json` next to the executable (the page shows its full path) or set the `INVOICECHECK_MODEL__*` variables (see "Model endpoint").
+- **Test connection** sends one short request with the settings in effect and shows `Connection works.` or the cause of the failure (`Model endpoint returned HTTP 401`, …).
+
+**Downloads.** The result page offers **Download JSON** and **Download CSV** (`/Result/<id>?handler=Json` / `?handler=Csv`, file names `invoice-check-<id>.json` / `.csv`; an unknown id gives HTTP 404).
+
+- **JSON**: the full report exactly as `CheckReportJson.Serialize` writes it, UTF-8 without BOM, `application/json`. The same check gives the same bytes.
+- **CSV**: one row per value with the columns `section,field,value,source quote,status,reason`; RFC 4180 with `,` as separator, CRLF line ends, UTF-8 with BOM so spreadsheet tools detect the encoding. Values appear exactly as in the report, with a dot as decimal mark in every locale (`1234.56`); a missing value is an empty cell; status is `Pass`, `Fail`, `Not checked` or `Missing`; several reasons are joined with ` | `. A field containing `,`, `"` or a line break is quoted. A cell starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'` so it is not run as a formula — except a plain number such as `-12.50`, which stays a number. An unreadable report gives the header row only.
+
+Neither download contains the API key.
+
+Decision: `docs/adr/0013-session-settings-and-export.md`.
 
 ## Tests
 

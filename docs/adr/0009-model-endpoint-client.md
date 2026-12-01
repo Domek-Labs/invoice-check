@@ -28,7 +28,7 @@ The model that extracts the invoice fields may run on the user's own hardware or
 
 ### Per-call options provider
 
-`IModelOptionsProvider` exposes `ModelOptions Current`. The client reads it once at the start of every call, so a value changed between two calls is used by the second. The default implementation, `ConfiguredModelOptionsProvider`, returns the bound configuration (`IOptionsMonitor<ModelOptions>.CurrentValue`). #12 replaces the values for the running session through this interface.
+`IModelOptionsProvider` exposes `ModelOptions Current`. The client reads it once at the start of every call, so a value changed between two calls is used by the second. The implementation was first `ConfiguredModelOptionsProvider`, which returned the bound configuration (`IOptionsMonitor<ModelOptions>.CurrentValue`). Superseded in part by ADR 0013 (#12): `SessionModelOptionsProvider` returns the bound configuration unless the Settings page has set a session override.
 
 ### Configuration errors
 
@@ -83,11 +83,11 @@ Retries, backoff and rate limits are not handled (out of scope for #8).
 
 ### Key handling
 
-The key is read from the options on each call and only written into the `Authorization` header. No exception message and no log line contains it, and the response body is never copied into a message or a log line: the client logs the endpoint URI at `Debug` and the fixed failure message at `Warning`, nothing else. The tests capture every log line and every exception's `ToString()` on each error path and assert that the key is absent.
+The key is read from the options on each call and only written into the `Authorization` header. No exception message and no log line contains it, and the response body is never copied into a message or a log line: the client logs the endpoint URI at `Debug` (since ADR 0013 without user info, query and fragment) and the fixed failure message at `Warning`, nothing else. The tests capture every log line and every exception's `ToString()` on each error path and assert that the key is absent.
 
 ### Registration
 
-`ModelClientSetup.AddModelClient` binds the options, registers `ConfiguredModelOptionsProvider` as `IModelOptionsProvider` and `OpenAiCompatibleClient` as a typed `HttpClient` for `IModelClient`. Tests inject an `HttpMessageHandler` stub; their URLs use the reserved `.test` domain, and no test reaches the network. Extraction tests use `FakeModelClient`, which returns recorded answers.
+`ModelClientSetup.AddModelClient` binds the options, registers the options provider as `IModelOptionsProvider` (`SessionModelOptionsProvider` since ADR 0013) and `OpenAiCompatibleClient` as a typed `HttpClient` for `IModelClient`. Tests inject an `HttpMessageHandler` stub; their URLs use the reserved `.test` domain, and no test reaches the network. Extraction tests use `FakeModelClient`, which returns recorded answers.
 
 ## Alternatives
 

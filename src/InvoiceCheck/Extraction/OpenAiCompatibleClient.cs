@@ -10,7 +10,8 @@ namespace InvoiceCheck.Extraction;
 /// with structured output (<c>response_format: json_schema</c>). The options are read from
 /// <see cref="IModelOptionsProvider"/> on every call. The API key is sent only as a bearer token;
 /// it never appears in an exception message or a log line, and neither does the response body.
-/// Decision: docs/adr/0009-model-endpoint-client.md
+/// The endpoint is logged without user info (<see cref="LoggableEndpoint"/>).
+/// Decision: docs/adr/0009-model-endpoint-client.md, docs/adr/0013-session-settings-and-export.md
 /// </summary>
 public sealed class OpenAiCompatibleClient(
     HttpClient http,
@@ -65,7 +66,7 @@ public sealed class OpenAiCompatibleClient(
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
         }
 
-        logger.LogDebug("Calling model endpoint {Endpoint}", endpoint);
+        logger.LogDebug("Calling model endpoint {Endpoint}", LoggableEndpoint(endpoint));
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
@@ -141,6 +142,20 @@ public sealed class OpenAiCompatibleClient(
         }
 
         return new Uri(baseUri, "chat/completions");
+    }
+
+    /// <summary>
+    /// The endpoint as it may appear in a log line or on the Settings page: scheme, host, port (only
+    /// when not the scheme's default) and path. User info (<c>user:pass@</c>), query and fragment are
+    /// dropped, so credentials carried in a configured base URL never reach the log or the page.
+    /// Decision: docs/adr/0013-session-settings-and-export.md
+    /// </summary>
+    public static string LoggableEndpoint(Uri endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        return endpoint.GetComponents(
+            UriComponents.Scheme | UriComponents.Host | UriComponents.Port | UriComponents.Path,
+            UriFormat.UriEscaped);
     }
 
     private static string? ReadContent(string responseBody)
