@@ -1,7 +1,9 @@
 using InvoiceCheck.Application;
 using InvoiceCheck.Extraction;
 using InvoiceCheck.Hosting;
+using InvoiceCheck.Pages;
 using InvoiceCheck.Validation;
+using Microsoft.AspNetCore.Http.Features;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -16,6 +18,14 @@ builder.Services.AddSingleton<PdfTextReader>();
 builder.Services.AddSingleton(DefaultRules.Create());
 builder.Services.AddTransient<InvoiceExtractor>();
 builder.Services.AddTransient<InvoiceCheckService>();
+
+// Upload and result view: the last reports in memory only, and request limits of 10 MB plus
+// 1 MB for the multipart framing, so a 10 MB file reaches the handler's own size check and
+// anything far larger is cut off before it is buffered.
+// Decision: docs/adr/0012-upload-and-result-view.md
+builder.Services.AddSingleton<ReportStore>();
+builder.Services.Configure<FormOptions>(form => form.MultipartBodyLengthLimit = IndexModel.RequestLimitBytes);
+builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = IndexModel.RequestLimitBytes);
 
 // Loopback only, free port, browser launch, one stylesheet for every page.
 // Decision: docs/adr/0010-local-hosting-and-single-stylesheet.md

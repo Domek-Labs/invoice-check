@@ -1,6 +1,19 @@
 @page
+@model InvoiceCheck.Pages.IndexModel
+@using InvoiceCheck.Application
+@using InvoiceCheck.Validation
+@using InvoiceCheck.Web
 @{
     ViewData["Title"] = "Start";
+    // Labels and classes come from the one status mapping (docs/adr/0012-upload-and-result-view.md).
+    (StatusDisplay Status, string Meaning)[] legend =
+    [
+        (StatusPresentation.For(ValueStatus.Pass), "The value was checked against the invoice text and holds."),
+        (StatusPresentation.For(ValueStatus.Fail), "A rule checked the value and it does not hold."),
+        (StatusPresentation.For(ValueStatus.Unchecked), "The value could not be confirmed against the invoice text. Treat it as unverified."),
+        (StatusPresentation.For(ValueStatus.Missing), "The invoice states no value for this field."),
+        (StatusPresentation.For(RuleStatus.NotApplicable), "The rule could not be applied to this invoice."),
+    ];
 }
 <h1 class="page-title">Check an invoice</h1>
 <p class="lead">
@@ -8,11 +21,33 @@
     value with deterministic rules before it is shown as valid.
 </p>
 
+@if (Model.ErrorMessage is not null)
+{
+    <div class="message message-error" role="alert">
+        <p class="message-text">@Model.ErrorMessage</p>
+        @if (Model.ShowSettingsLink)
+        {
+            <p class="message-text"><a href="/Settings">Go to Settings</a></p>
+        }
+    </div>
+}
+
+<section class="card" aria-labelledby="upload-heading">
+    <h2 id="upload-heading" class="section-title">Upload</h2>
+    <form method="post" enctype="multipart/form-data" class="upload-form">
+        <label for="file" class="field-label">Invoice (one PDF, at most 10 MB)</label>
+        <input id="file" name="file" type="file" accept="application/pdf,.pdf" required class="file-input">
+        <p class="field-hint">The file is checked on this computer. Only its text is sent to the configured model endpoint.</p>
+        <button type="submit" class="button">Check invoice</button>
+    </form>
+</section>
+
 <section class="card" aria-labelledby="states-heading">
     <h2 id="states-heading" class="section-title">How results are shown</h2>
     <ul class="status-list">
-        <li class="status-item"><span class="status status-pass">Pass</span> The value was checked and holds.</li>
-        <li class="status-item"><span class="status status-fail">Fail</span> The value was checked and does not hold.</li>
-        <li class="status-item"><span class="status status-na">Not applicable</span> The rule could not be applied to this invoice.</li>
+        @foreach (var (status, meaning) in legend)
+        {
+            <li class="status-item"><span class="status @status.CssClass">@status.Label</span> @meaning</li>
+        }
     </ul>
 </section>

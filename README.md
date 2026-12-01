@@ -38,7 +38,7 @@ Decision: `docs/adr/0010-local-hosting-and-single-stylesheet.md`.
 
 ## One stylesheet
 
-`src/InvoiceCheck/wwwroot/css/app.css` defines all styling, and every page depends on it: the shared layout (`Pages/Shared/_Layout.cshtml`) links it, and every page uses that layout. The file starts with the design tokens, custom properties for every colour, length, font size, radius and the pass / fail / not-applicable status colours. They sit between `/* tokens:start */` and `/* tokens:end */`, once for the light scheme and once for the dark scheme (`prefers-color-scheme`). The rules below the tokens use only `var(--…)`. To change the look, change a token. Changing `--color-accent`, for example, changes the links, buttons, card border and focus ring on every page.
+`src/InvoiceCheck/wwwroot/css/app.css` defines all styling, and every page depends on it: the shared layout (`Pages/Shared/_Layout.cshtml`) links it, and every page uses that layout. The file starts with the design tokens, custom properties for every colour, length, font size, radius and the status colours (pass, fail, not applicable, not checked, missing). They sit between `/* tokens:start */` and `/* tokens:end */`, once for the light scheme and once for the dark scheme (`prefers-color-scheme`). The rules below the tokens use only `var(--…)`. To change the look, change a token. Changing `--color-accent`, for example, changes the links, buttons, card border and focus ring on every page.
 
 `scripts/check-styles.sh [<root>]` enforces this. It walks every file on disk under `src/` (skipping `bin/` and `obj/`) and fails on:
 
@@ -127,7 +127,7 @@ Decision: `docs/adr/0007-model-proposes-code-decides.md`.
 
 `PdfTextReader` (`src/InvoiceCheck/Extraction/PdfTextReader.cs`) reads the text of a PDF invoice with the PdfPig library (Apache-2.0). Per page, words are grouped into lines by baseline (within 1.0 point), lines run top to bottom and words left to right separated by one space; lines are joined by `\n` and pages by a single `\f`, with no trailing separator. The same file always gives the same text, independent of culture or machine.
 
-**PDFs need a text layer. Scanned invoices are not supported:** a PDF with fewer than 20 non-whitespace characters raises `NoTextLayerException` (`This PDF has no text layer. Scanned invoices are not supported.`). An empty, corrupt or non-PDF file raises `InvoiceReadException` (`This file could not be read as a PDF.`), and a password-protected PDF raises it with `This PDF is password-protected.`; `NoTextLayerException` is an `InvoiceReadException`. The reader is not yet wired into the UI.
+**PDFs need a text layer. Scanned invoices are not supported:** a PDF with fewer than 20 non-whitespace characters raises `NoTextLayerException` (`This PDF has no text layer. Scanned invoices are not supported.`). An empty, corrupt or non-PDF file raises `InvoiceReadException` (`This file could not be read as a PDF.`), and a password-protected PDF raises it with `This PDF is password-protected.`; `NoTextLayerException` is an `InvoiceReadException`. The upload shows these messages on the start page (see "Checking an invoice in the UI").
 
 Decision: `docs/adr/0008-pdf-text-reading.md`.
 
@@ -151,7 +151,7 @@ export INVOICECHECK_MODEL__MODEL=<model-name>
 export INVOICECHECK_MODEL__APIKEY=<api-key>   # omit for an endpoint without a key
 ```
 
-`OpenAiCompatibleClient` (`src/InvoiceCheck/Extraction/`) reads the options on every call, so a change takes effect on the next call. An empty or invalid `Model:BaseUrl` or an empty `Model:Model` raises `ModelConfigurationException` naming the key (`Model:BaseUrl is not set`). A failed call raises `ModelCallException` with a short cause — `Model endpoint returned HTTP <code>`, `Model endpoint did not answer within <n> s`, `Model endpoint could not be reached`, `Model endpoint response has no choices[0].message.content`, `Model answer is not valid JSON`; cancelling the call raises `OperationCanceledException`. The API key never appears in a message or a log line, and the response body is never shown. There are no retries. The client is not yet wired into the UI.
+`OpenAiCompatibleClient` (`src/InvoiceCheck/Extraction/`) reads the options on every call, so a change takes effect on the next call. An empty or invalid `Model:BaseUrl` or an empty `Model:Model` raises `ModelConfigurationException` naming the key (`Model:BaseUrl is not set`). A failed call raises `ModelCallException` with a short cause — `Model endpoint returned HTTP <code>`, `Model endpoint did not answer within <n> s`, `Model endpoint could not be reached`, `Model endpoint response has no choices[0].message.content`, `Model answer is not valid JSON`; cancelling the call raises `OperationCanceledException`. The API key never appears in a message or a log line, and the response body is never shown. There are no retries. The upload shows these causes on the start page (see "Checking an invoice in the UI").
 
 Decision: `docs/adr/0009-model-endpoint-client.md`.
 
@@ -174,9 +174,29 @@ The result is a `CheckReport`:
   3. `Unchecked` — the `source-quote` rule did not run to a verdict (it threw or is absent), so the value cannot be confirmed and the report is `NotValid`;
   4. `Pass` — the quote was found in the text, the value follows from it, and no rule failed it.
 
-The model never has the last word: no value is `Pass` unless the source-quote rule checked it. Money is shown with at least two decimals, quantities and rates as extracted, never rounded. A file that cannot be read (`InvoiceReadException`, `NoTextLayerException`) and a failed or misconfigured model call (`ModelCallException`, `ModelConfigurationException`) are raised to the caller, not turned into a report. The same PDF with the same model answer gives byte-identical `CheckReportJson.Serialize` output. The service is registered in the app but not yet reachable from the UI.
+The model never has the last word: no value is `Pass` unless the source-quote rule checked it. Money is shown with at least two decimals, quantities and rates as extracted, never rounded. A file that cannot be read (`InvoiceReadException`, `NoTextLayerException`) and a failed or misconfigured model call (`ModelCallException`, `ModelConfigurationException`) are raised to the caller, not turned into a report. The same PDF with the same model answer gives byte-identical `CheckReportJson.Serialize` output. The upload on the start page runs it (see "Checking an invoice in the UI").
 
 Decision: `docs/adr/0011-extraction-pipeline.md`.
+
+## Checking an invoice in the UI
+
+On the start page, choose **one PDF of at most 10 MB** and press **Check invoice**. The app reads the text, asks the configured model endpoint for the fields, checks every value and opens the result page `/Result/<id>`.
+
+- **What is accepted.** A file counts as a PDF when it starts with `%PDF-`; its name and type are not trusted. A missing file or anything else gets `Please upload a PDF file.`, a file over 10 MB (10 × 1024 × 1024 bytes) gets `The file is larger than 10 MB.`, both with HTTP 400. The server cuts off requests well beyond 10 MB before reading them.
+- **The result page** shows the overall status (`Valid`, `Not valid`, `Unreadable`), a table per section — parties, header, line items, totals — with field, value, source quote, status and reasons, and the result of every rule with its reason. For `Unreadable`, only the reason is shown. Every status is written out, the colour only repeats it:
+
+  | Status | Meaning |
+  |---|---|
+  | `Pass` | The value was checked against the invoice text and holds. |
+  | `Fail` | A rule checked the value and it does not hold; the reasons column says why. |
+  | `Not checked` | The value could not be confirmed against the invoice text (the source-quote check did not run to a verdict). Treat it as unverified. |
+  | `Missing` | The invoice states no value for this field. |
+  | `Not applicable` | A rule could not be applied to this invoice. |
+
+- **Results are kept in memory only**: the last 20 per running app, nothing on disk. An older result link or one from before a restart shows `This result is no longer available. Please upload the file again.` (HTTP 404).
+- **Errors** appear above the form as a short message, never as a stack trace: the reader's message for a file without a text layer or an unreadable PDF, `The model endpoint is not configured correctly: <key and problem>. Open Settings.`, `The model could not be reached: <cause>`, or `Something went wrong while checking this invoice.` (the details go to the log). The Settings page follows in a later version; until then its link leads to a "not found" page.
+
+Decision: `docs/adr/0012-upload-and-result-view.md`.
 
 ## Tests
 
