@@ -103,6 +103,19 @@ public class ExtractionPromptTests
     }
 
     [Fact]
+    public void TheLoadedPromptAsksForTheUnitOfEachLineItem()
+    {
+        var prompt = ExtractionPrompts.ExtractInvoice;
+
+        Assert.Contains(
+            "Put the unit printed for its quantity (for example `h`, `pcs`, `month` or `%`) in `unit`, quoted like every other value; set `unit` to `null` when no unit is printed.",
+            prompt,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("from the line above", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("from another line", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheLoadedPromptHasNoUnfilledPlaceholder()
     {
         Assert.DoesNotContain("{{", ExtractionPrompts.ExtractInvoice, StringComparison.Ordinal);

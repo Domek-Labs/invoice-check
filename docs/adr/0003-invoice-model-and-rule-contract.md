@@ -56,3 +56,22 @@ Extraction and every validation rule need one shared shape for an invoice and on
 - Put the note under "Other values" on the result page: it would sit apart from the totals it explains. Rejected.
 
 **Consequences.** Every recorded model answer needs the new key (`null` when the invoice states no exemption). Reverse-charge and intra-Community notes are not covered by this field; they need their own decision.
+
+## Amendment of 2026-12-01: unit of a line item (#43)
+
+**Context.** Some lines charge a share of a price: unit `%`, quantity `25`, unit price `12.00`, net `3.00`. The model had no field for the unit printed beside the quantity, so code could not tell such a line from 25 pieces at 12.00, and `line-item-amount` failed a correct line.
+
+**Decision.**
+- `LineItem` gets `Unit` (`Extracted<string?>`, default `Extracted<string?>.Missing`): the unit printed for the quantity, as printed (`h`, `pcs`, `month`, `%`). It is a text value.
+- The JSON schema (`InvoiceSchema`) carries `unit` right after `quantity` in each line item, as a nullable `{ "value", "sourceQuote" }` object like every other text field; every property stays required, so a line item without the key is unreadable.
+- The extraction prompt asks, in rule 4, for the unit printed for the quantity, or `null` when none is printed. Rule 4 still asks for quantity, unit price and net amount from the item's own line; it does not invite quotes from other lines.
+- The value walk lists it as `LineItems[i].Unit` (kind `Text`) after `LineItems[i].Quantity`, so `source-quote` checks it, and the result page, the JSON and the CSV show it under "Line items".
+- **Its quote is checked by ADR 0007 and by rules 1 and 2 of ADR 0014 only.** `Unit` is not one of the rule-4 fields (quantity, unit price, net amount); a unit is short (`h`, `%`) and occurs in many places, so tying it to a line would add little.
+- What the unit changes is decided in ADR 0004 (amendment of 2026-12-01, unit): `%` makes the line a percentage line. No other unit has a meaning in code.
+
+**Alternatives.**
+- A boolean `IsPercent`: carries no quote, so `source-quote` could not confirm it, and the model would have the last word (ADR 0007). Rejected.
+- Read the unit from the description or the quantity's quote in code: the unit stands in different places and forms on different layouts; a quoted field is checked the same way as every other value. Rejected.
+
+**Consequences.** Every recorded model answer needs the new key in each line item (`null` when no unit is printed). The shared sample invoice prints `h` and `pcs` on its lines.
+

@@ -449,6 +449,26 @@ public partial class UploadAndResultTests
     }
 
     [Fact]
+    public async Task TheUnitOfEachLineItemIsShownInTheLineItemsSection()
+    {
+        using var app = App(new FakeModelClient(SampleInvoice.Answer().ToJsonString()));
+        using var client = Client(app);
+
+        var id = await UploadExpectingResult(client, SampleInvoice.Pdf());
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync($"/Result/{id}"));
+
+        var row = Assert.Single(Rows(html), r => r.Path == "LineItems[1].Unit");
+        Assert.Contains("<td class=\"cell-value\">h</td>", row.Html, StringComparison.Ordinal);
+        Assert.Contains("<td class=\"cell-quote\">Consulting hours 2 h x 50,00 = 100,00 20 %</td>", row.Html, StringComparison.Ordinal);
+        Assert.Equal("Pass", row.StatusLabel);
+        var lineItems = html.IndexOf("<h2 id=\"values-line-items\"", StringComparison.Ordinal);
+        var totals = html.IndexOf("<h2 id=\"values-totals\"", StringComparison.Ordinal);
+        var unit = html.IndexOf("LineItems[1].Unit", StringComparison.Ordinal);
+        Assert.True(lineItems >= 0);
+        Assert.True(unit > lineItems && unit < totals);
+    }
+
+    [Fact]
     public void EveryValuePathOfTheSampleFallsIntoANamedSection()
     {
         var values = SampleInvoice.Paths.Select(p => new ValueVerdict(p, "x", "x", ValueStatus.Pass, [])).ToList();

@@ -123,3 +123,32 @@ No rule, threshold, schema or report changes. `ExtractionPromptTests` pins the n
 - When an item's description is confirmed, a line-item quantity, unit price or net amount needs at least one admissible occurrence that shares a source line with at least one admissible occurrence of the Description quote. A quote of another item's line alone fails; a wider quote that also covers the item's own line, a digit fragment on that line, or an ambiguous description still passes (see "What still passes").
 - The shared sample invoice still yields `Valid`: every quote is one line, under 160 characters, and party values come from different lines.
 - `SourceQuoteRule` and `SourceLines` link this ADR; ADR 0007 points here.
+
+## Amendment of 2026-12-01: description above its numbers (#43)
+
+**Context.** Some invoices print an item's description on one line and its numbers on the next:
+
+```
+Handling surcharge
+2  %  25  12,00  3,00
+```
+
+Rule 4 required quantity, unit price and net amount to share a raw line with the description, so all three failed with `quote not on the line of item 2` on a correct invoice.
+
+**Decision.** Rule 4 gets one more way to be on the item's line. An admissible occurrence of `Quantity`, `UnitPrice` or `NetAmount` also counts when:
+
+1. it lies wholly on the raw line **directly after** the last line of an admissible occurrence of the item's `Description` quote, and
+2. that following line holds no admissible occurrence of **another** item's `Description` quote. Every other item's description that passed the checks of ADR 0007 counts here, whatever its own later reason, so a doubtful description still blocks the line below it.
+
+One line only. Numbers two lines down still fail, and a blank line in between counts as that line (blank lines keep their number, see "Raw source lines"). Numbers on the line above the description still fail. "Description passed" keeps its meaning (operator decisions above).
+
+**Why one following line differs from the rejected 3-line window.** The window was rejected because adjacent items lie inside it: item 1's quantity quoted from item 2's line would pass (review example 16). The following line is accepted only when no other item's description is on it, which is exactly the line of example 16: there item 2's description stands on the line after item 1, so a quote from it still fails. And it is one line in one direction, so the numbers of the next item, which come after that item's own description, are never reached.
+
+**Unit.** `LineItems[i].Unit` (ADR 0003, amendment of 2026-12-01, unit) is not a rule-4 field; its quote is checked by ADR 0007 and rules 1 and 2 only.
+
+**What still passes.** An item without its own numbers line whose description is followed by an item whose description the model did not extract: the next line then holds no extracted description, and numbers of the next item pass for the first. The line-item arithmetic and the net total often catch it; text matching cannot.
+
+**Alternatives.** Any following line up to the next description (reaches arbitrarily far down, into totals or footers). A 3-line window (rejected above). Asking the model to quote description and numbers as one 2-line passage (the quote would also hold the other values of the line and pass anyway under the existing shared-line test; it is still accepted, but cannot be relied on).
+
+**Consequences.** `SourceQuoteRule` rule 4 and the README describe the step. Review example 16 still fails, both in `SourceQuoteRuleTests` (with item 2 extracted) and in the pipeline test with the shared sample.
+

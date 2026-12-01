@@ -233,7 +233,7 @@ public class InvoiceCheckServiceTests
     public async Task ReviewExample16AQuantityQuotedFromTheNextItemsLineIsNotValid()
     {
         var answer = SampleInvoice.Answer();
-        answer["lineItems"]![0]!["quantity"] = new JsonObject { ["value"] = 1m, ["sourceQuote"] = "Travel flat fee 1 x 20,00 = 20,00 20 %" };
+        answer["lineItems"]![0]!["quantity"] = new JsonObject { ["value"] = 1m, ["sourceQuote"] = "Travel flat fee 1 pcs x 20,00 = 20,00 20 %" };
 
         var report = await Check(answer);
 

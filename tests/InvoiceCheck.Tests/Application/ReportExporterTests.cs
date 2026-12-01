@@ -213,6 +213,32 @@ public class ReportExporterTests
     }
 
     [Fact]
+    public void TheUnitIsExportedUnderLineItemsInCsvAndJsonAfterTheQuantity()
+    {
+        var invoice = new Invoice(
+        [
+            new LineItem
+            {
+                Quantity = new(25m, "2 % 25 12,00 3,00"),
+                Unit = new("%", "2 % 25 12,00 3,00"),
+            },
+        ]);
+        var report = CheckReport.Checked(invoice, "invented text", [new(RuleIds.SourceQuote, RuleStatus.Pass, "2 values checked")]);
+
+        var lines = Lines(ReportExporter.Csv(report));
+        var json = JsonNode.Parse(ReportExporter.JsonBytes(report))!;
+
+        Assert.Equal("Line items", ResultModel.SectionTitle("LineItems[1].Unit"));
+        Assert.Equal("Line items,LineItems[1].Unit,%,\"2 % 25 12,00 3,00\",Pass,", Row(lines, "LineItems[1].Unit"));
+        var paths = json["values"]!.AsArray().Select(v => v!["path"]!.GetValue<string>()).ToList();
+        Assert.Equal(paths.IndexOf("LineItems[1].Quantity") + 1, paths.IndexOf("LineItems[1].Unit"));
+        var value = Assert.Single(json["values"]!.AsArray(), v => v!["path"]!.GetValue<string>() == "LineItems[1].Unit")!;
+        Assert.Equal("%", value["value"]!.GetValue<string>());
+        Assert.Equal("2 % 25 12,00 3,00", value["sourceQuote"]!.GetValue<string>());
+        Assert.Equal("Pass", value["status"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void FileNamesUseTheIdOnly()
     {
         var id = Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e");
