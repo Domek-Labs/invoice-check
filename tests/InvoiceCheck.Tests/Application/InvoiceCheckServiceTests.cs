@@ -13,6 +13,10 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 
 namespace InvoiceCheck.Tests.Application;
 
@@ -195,6 +199,73 @@ public class InvoiceCheckServiceTests
         Assert.Equal(
             "Supplier.Name: quote shared with Recipient.Name; Recipient.Name: quote shared with Supplier.Name",
             ResultOf(report, RuleIds.SourceQuote).Reason);
+    }
+
+    // ---- two addresses printed side by side (ADR 0014, amendment #61) -----------------------
+
+    [Fact]
+    public async Task AnInvoiceWithTheAddressesSideBySideQuotedWithTheSharedBlockIsValid()
+    {
+        // The sample invoice with names and addresses in two columns ("From" left, "To" right).
+        // The text layer joins each row into one line, so the model quotes the three-line block
+        // for both addresses. Names, VAT IDs and IBANs keep separate occurrences.
+        (string Left, string Right)[] columns =
+        [
+            ("Sample Supplier Ltd", "Placeholder Customer Ltd"),
+            ("1 Sample Street", "2 Example Road"),
+            ("1010 Sampletown", "1020 Exampleville"),
+            ("Sampleland", "Exampleland"),
+        ];
+        IReadOnlyList<string> single =
+        [
+            .. SampleInvoice.Lines.Take(2),
+            .. new[] { 4, 5, 8, 9 }.Select(i => SampleInvoice.Lines[i]),
+            .. SampleInvoice.Lines.Skip(10),
+        ];
+        const string block = "1 Sample Street 2 Example Road\n1010 Sampletown 1020 Exampleville\nSampleland Exampleland";
+        var answer = SampleInvoice.Answer();
+        answer["recipient"]!["name"] = new JsonObject { ["value"] = "Placeholder Customer Ltd", ["sourceQuote"] = "Placeholder Customer Ltd" };
+        answer["supplier"]!["address"] = new JsonObject { ["value"] = "1 Sample Street\n1010 Sampletown\nSampleland", ["sourceQuote"] = block };
+        answer["recipient"]!["address"] = new JsonObject { ["value"] = "2 Example Road\n1020 Exampleville\nExampleland", ["sourceQuote"] = block };
+
+        using var pdf = new MemoryStream(ColumnsPdf(single.Take(2).ToList(), columns, single.Skip(2).ToList()));
+        var report = await Service(new FakeModelClient(answer.ToJsonString())).CheckAsync(pdf);
+
+        Assert.Contains("1 Sample Street 2 Example Road\n1010 Sampletown 1020 Exampleville", report.SourceText, StringComparison.Ordinal);
+        Assert.Equal(ReportStatus.Valid, report.Status);
+        Assert.Equal(RuleStatus.Pass, ResultOf(report, RuleIds.SourceQuote).Status);
+        Assert.Equal(ValueStatus.Pass, VerdictOf(report, "Supplier.Address").Status);
+        Assert.Equal(ValueStatus.Pass, VerdictOf(report, "Recipient.Address").Status);
+    }
+
+    // A one-page PDF: the lines above, then rows of two text runs (left and right column), then
+    // the lines below.
+    private static byte[] ColumnsPdf(IReadOnlyList<string> above, IReadOnlyList<(string Left, string Right)> rows, IReadOnlyList<string> below)
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        var page = builder.AddPage(PageSize.A4);
+        var y = 800.0;
+        foreach (var line in above)
+        {
+            page.AddText(line, 10, new PdfPoint(50, y), font);
+            y -= 18;
+        }
+
+        foreach (var (left, right) in rows)
+        {
+            page.AddText(left, 10, new PdfPoint(50, y), font);
+            page.AddText(right, 10, new PdfPoint(300, y), font);
+            y -= 18;
+        }
+
+        foreach (var line in below)
+        {
+            page.AddText(line, 10, new PdfPoint(50, y), font);
+            y -= 18;
+        }
+
+        return builder.Build();
     }
 
     [Fact]

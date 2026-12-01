@@ -46,6 +46,42 @@ internal static class AddressPartsCheck
     public static string? Reason(SourceLines lines, IReadOnlyList<string> parts, IReadOnlyList<SourceOccurrence> anchors) =>
         parts.Count > 1 && MissingPart(lines, parts, anchors) is { } missing ? AddressPartNotFound(missing) : null;
 
+    /// <summary>
+    /// The placements of an address that passed every earlier check, one per admissible quote
+    /// occurrence (<paramref name="anchors"/>) that finds every part: per part, the occurrences
+    /// that part may take there. A placement of rule 3 picks one occurrence per part. With one
+    /// part, the only choice is the anchor itself, so rule 3 compares the quote as before. With
+    /// more, the first part may take any of its occurrences that lie inside the anchor, every
+    /// further part any occurrence inside the anchor's window (as in <see cref="Reason"/>).
+    /// </summary>
+    public static IReadOnlyList<AddressPlacement> Placements(SourceLines lines, IReadOnlyList<string> parts, IReadOnlyList<SourceOccurrence> anchors)
+    {
+        if (parts.Count == 1)
+        {
+            return [.. anchors.Select(anchor => new AddressPlacement(anchor, [[anchor]]))];
+        }
+
+        var occurrences = parts.Select(lines.Find).ToList();
+        var placements = new List<AddressPlacement>();
+        foreach (var anchor in anchors)
+        {
+            var choices = new List<IReadOnlyList<SourceOccurrence>> { InsideAnchor(occurrences[0], anchor) };
+            choices.AddRange(occurrences.Skip(1).Select(found => InWindow(found, anchor)));
+            if (choices.All(choice => choice.Count > 0))
+            {
+                placements.Add(new AddressPlacement(anchor, choices));
+            }
+        }
+
+        return placements;
+    }
+
+    private static IReadOnlyList<SourceOccurrence> InsideAnchor(IReadOnlyList<SourceOccurrence> found, SourceOccurrence anchor) =>
+        [.. found.Where(o => o.Start >= anchor.Start && o.Start + o.Length <= anchor.Start + anchor.Length)];
+
+    private static IReadOnlyList<SourceOccurrence> InWindow(IReadOnlyList<SourceOccurrence> found, SourceOccurrence anchor) =>
+        [.. found.Where(o => o.FirstLine >= anchor.FirstLine && o.LastLine <= anchor.FirstLine + QuoteScope.MaxQuoteLines - 1)];
+
     // Each anchor's window is the raw lines f .. f + MaxQuoteLines - 1, f being the anchor's
     // first line. An anchor works when every part after the first has an occurrence whose first
     // and last raw line lie inside the window. Returns null when at least one anchor works,
@@ -56,9 +92,7 @@ internal static class AddressPartsCheck
         int? firstAnchorMissing = null;
         foreach (var anchor in anchors)
         {
-            var first = anchor.FirstLine;
-            var last = anchor.FirstLine + QuoteScope.MaxQuoteLines - 1;
-            var failing = partOccurrences.FindIndex(found => !found.Any(o => o.FirstLine >= first && o.LastLine <= last));
+            var failing = partOccurrences.FindIndex(found => InWindow(found, anchor).Count == 0);
             if (failing < 0)
             {
                 return null;
@@ -71,3 +105,10 @@ internal static class AddressPartsCheck
         return firstAnchorMissing;
     }
 }
+
+/// <summary>
+/// One anchor of an address value (an admissible quote occurrence) and, per part in value order,
+/// the occurrences that part may take there. Input to rule 3 for addresses.
+/// Decision: docs/adr/0014-quote-scope.md (address parts in rule 3)
+/// </summary>
+internal sealed record AddressPlacement(SourceOccurrence Anchor, IReadOnlyList<IReadOnlyList<SourceOccurrence>> Parts);
