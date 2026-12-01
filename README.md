@@ -40,6 +40,21 @@ All amounts are `decimal`. The computed value is rounded to two decimals (midpoi
 
 Decision: `docs/adr/0004-arithmetic-rules.md`.
 
+## Identifier rules
+
+Two more rules in `src/InvoiceCheck/Validation/Rules/` check the supplier's and the recipient's identifiers. Before the check, whitespace (including non-breaking spaces), `-` and `.` are removed and letters are upper-cased; an empty or whitespace-only value counts as missing.
+
+| Id | Checks |
+|---|---|
+| `vat-id` | Austrian VAT IDs (`ATU` + 8 digits): the official check digit. VAT IDs of the other EU member states (Greece: `EL`): format only, and the reason says `format checked only`. Another two-letter prefix (e.g. `GR`, `XI` or a non-EU country) is not applicable; a value without a letter prefix fails. |
+| `iban` | ISO 13616 mod-97 checksum and length 15–34; for EU/EEA countries also the country's IBAN length. For other country codes the reason says `length not checked`. |
+
+Each rule returns one result for both parties: `Fail` when either value fails (the reason names every failing party, `Field` the first one: `Supplier.VatId`, `Recipient.VatId`, `Supplier.Iban`, `Recipient.Iban`), `Pass` when at least one value passed, `NotApplicable` when no value could be checked. Reasons never contain the extracted value or its quote.
+
+Not checked: whether a VAT ID or IBAN actually exists (no network calls), check digits of other member states' VAT IDs, national account check digits, BIC, and whether the IBAN's country matches the supplier's. The rules are not yet registered in a running rule set.
+
+Decision: `docs/adr/0005-identifier-rules.md`.
+
 ## Tests
 
 `scripts/run-tests.sh [--junit <path>]` is the single command for running the tests, locally and in CI (see `docs/adr/0002-test-entry-point-and-ci.md`). It runs `dotnet test --nologo` for the solution and:

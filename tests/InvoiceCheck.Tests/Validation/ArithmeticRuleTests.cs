@@ -56,7 +56,7 @@ public class ArithmeticRuleTests
     }
 
     [Fact]
-    public void RuleIdsHoldExactlyTheFiveFixedIds()
+    public void RuleIdsHoldExactlyTheFixedIds()
     {
         var values = typeof(RuleIds)
             .GetFields(BindingFlags.Public | BindingFlags.Static)
@@ -65,7 +65,8 @@ public class ArithmeticRuleTests
             .OrderBy(v => v, StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(["gross-total", "line-item-amount", "net-total", "tax-per-rate", "tax-total"], values);
+        // The arithmetic ids (ADR 0004) plus the identifier ids (ADR 0005).
+        Assert.Equal(["gross-total", "iban", "line-item-amount", "net-total", "tax-per-rate", "tax-total", "vat-id"], values);
     }
 
     [Fact]
