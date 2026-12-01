@@ -221,6 +221,62 @@ public partial class SettingsTests
         Assert.False(app.Options.IsOverridden);
     }
 
+    // ---- host filtering -----------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("127.0.0.1:5123")]
+    [InlineData("localhost:5123")]
+    [InlineData("127.0.0.1")]
+    [InlineData("localhost")]
+    public async Task ALoopbackHostIsAccepted(string host)
+    {
+        using var app = new SettingsApp();
+        using var client = app.Client();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.Host = host;
+
+        var response = await client.SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnyOtherHostIsRejectedWith400AndChangesNoSetting()
+    {
+        // The shipped appsettings.json is the only source of AllowedHosts here; the test sets none.
+        using var app = new SettingsApp();
+        using var client = app.Client();
+
+        using var get = new HttpRequestMessage(HttpMethod.Get, "/");
+        get.Headers.Host = "attacker.example:5123";
+        var getResponse = await client.SendAsync(get);
+
+        // A valid token, fetched through an allowed host, so the 400 comes from host filtering.
+        var page = await client.GetStringAsync("/Settings");
+        var token = AntiforgeryToken().Match(page).Groups[1].Value;
+        Assert.NotEmpty(token);
+        using var post = new HttpRequestMessage(HttpMethod.Post, "/Settings")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>(ValidForm(baseUrl: "https://attacker.test/v1"))
+            {
+                ["__RequestVerificationToken"] = token,
+            }),
+        };
+        post.Headers.Host = "attacker.example";
+        var postResponse = await client.SendAsync(post);
+
+        Assert.Equal(HttpStatusCode.BadRequest, getResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, postResponse.StatusCode);
+        Assert.False(app.Options.IsOverridden);
+        var after = WebUtility.HtmlDecode(await client.GetStringAsync("/Settings"));
+        Assert.Contains($"value=\"{ConfiguredBaseUrl}\"", after, StringComparison.Ordinal);
+        Assert.DoesNotContain("attacker.test", after, StringComparison.Ordinal);
+
+        // The same form through an allowed host is accepted.
+        var allowed = await Post(client, "/Settings", ValidForm(baseUrl: "https://session.test/v2"));
+        Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
+    }
+
     // ---- session override and reset -----------------------------------------------------------
 
     [Fact]

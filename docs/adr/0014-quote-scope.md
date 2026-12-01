@@ -8,6 +8,8 @@ Amended: 2026-12-01 (#43) — rule 4 also accepts numbers on the line directly a
 
 Amended: 2026-12-01 (#49) — a line-item value whose quote is found and matches but is not on its item's line is reported as unplaced, not failed. See "Amendment of 2026-12-01: unplaced values (#49)" below.
 
+Amended: 2026-12-01 (#53) — a number, money or date value with a too-long quote gets the rule 1 reason before the value match, and `NumbersIn` joins at most six space-separated groups. See "Amendment of 2026-12-01: length before match (#53)" below.
+
 ## Context
 
 The source-quote rule (ADR 0007) confirms a value when its quote occurs somewhere in the invoice text and the value follows from it. The review of #9 showed what that still lets through. Its falsification examples, by number:
@@ -178,3 +180,17 @@ One line only. Numbers two lines down still fail, and a blank line in between co
 **Alternatives.** A third widening of rule 4 (two lines, or up to the next description): the series would continue with the next layout, and every widening lets more misassigned numbers pass silently as `Pass`. A layout heuristic (columns, positions): needs layout data the text layer does not have. Keeping the `Fail`: a correct invoice is shown as not valid, so users learn to ignore the verdict.
 
 **Consequences.** `SourceQuoteRule`, `RuleResult`, `CheckReport`, `StatusPresentation`, the start-page legend, the JSON and CSV export and the README describe the change. The tests that expected `quote not on the line of item <i>` as a failure now expect the unplaced outcome; review example 16 is still `NotValid`, through `line-item-amount`.
+
+## Amendment of 2026-12-01: length before match (#53)
+
+**Context.** The value match of ADR 0007 ran before rule 1. For a number or money value it calls `NumbersIn`, which tried every contiguous sequence of space-separated digit groups of a run, so its cost grew faster than quadratically with the run length. A long quote of space-separated digits therefore cost time before it was rejected as too long.
+
+**Decision.**
+
+- **Order.** `quote missing` and `quote not found in document` stay first. Then, for a number, money or date value (a `decimal` or `DateOnly`), a quote longer than `MaxQuoteLength` gets `quote too long (<n> characters, at most 160)` at once: `NumbersIn` and `DatesIn` never run on it, and the value is not a candidate for rules 3 and 4. A text or identifier value (name, address, VAT ID, IBAN, currency, description, number) keeps the order above: the cheap containment match runs first, and a matching value stays a candidate with its rule 1 reason, so it still counts as a partner in rule 3 and as a blocking description in rule 4.
+- **The one changed reason.** A number, money or date value whose too-long quote does not contain the value now gets the too-long reason instead of `value does not match its quote`. Every other reason, their order and the candidate set of text values are unchanged. Dropping number and date values with a too-long quote from the candidates changes nothing in rules 3 and 4: rule 3 compares party values, which are all text, and in rule 4 only descriptions block a line, and a line-item number with a reason is skipped there.
+- **Group bound.** `NumbersIn` joins at most `SourceQuoteRule.MaxJoinedGroups` = **6** space-separated parts into one reading. A space-grouped amount has a first group of 1–3 digits and further groups of exactly 3; its decimal group is attached to the last part by `,` or `.` (a space is never a decimal point), so it adds no part: `12 345 678,90` is 4 digit groups in 3 parts. Six parts cover every amount below 10^18 with its decimals. Joined readings of neighbouring numbers such as `2 10,00` are unchanged. With the bound, a run within the length limit costs at most six readings per part.
+
+**Proof.** `tests/InvoiceCheck.Tests/Validation/SourceQuoteRuleTests.cs`: a gross total of 99,00 with a 161-character quote holding only 120,00 gets the too-long reason, and so does a date; `quote missing` and `quote not found` keep their place; a quote of 5,000 space-separated groups placed in the source text is rejected as too long in well under one second; `NumbersIn` of seven groups returns every reading of up to six parts and not the one joining all seven, and still reads `1 234,56` as 1234.56 and `12 345 678,90` as 12345678.90. `APartnerThatFailedTheLengthRuleStillCountsInTheSharingRule` and `A160CharacterQuotePassesAndA161CharacterQuoteFails` pass unchanged.
+
+**Alternatives.** Rule 1 first for every value: a text value with a too-long quote would stop counting as a partner in rule 3, so other values' reasons would change. Keeping the old order and only bounding `NumbersIn`: a long quote would still be read for numbers and dates before it is rejected. A bound in characters instead of groups: it would depend on the separators and could cut an amount with dot-grouped thousands.

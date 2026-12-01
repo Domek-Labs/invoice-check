@@ -15,7 +15,9 @@ namespace InvoiceCheck.Validation.Rules;
 /// failing check gives its one reason: no usable quote → <see cref="QuoteMissing"/>; quote not in
 /// the normalised source text → <see cref="QuoteNotFound"/>; value not derivable from the quote →
 /// <see cref="ValueMismatch"/> (ADR 0007; for an address value the quote must contain the first
-/// of its parts, see below); then the quote scope rules of ADR 0014: (1) quote
+/// of its parts, see below; a number, money or date value whose quote is too long gets the rule 1
+/// reason before this match, ADR 0014, amendment of 2026-12-01, length before match); then the
+/// quote scope rules of ADR 0014: (1) quote
 /// longer than <see cref="MaxQuoteLength"/> characters → <c>quote too long</c>; (2) no
 /// occurrence within <see cref="MaxQuoteLines"/> raw source lines →
 /// <see cref="QuoteSpansTooManyLines"/>; (3) two party values of the same kind (name, address,
@@ -200,8 +202,18 @@ public sealed class SourceQuoteRule : IValidationRule
         return match.Success ? (match.Groups["item"].Value, match.Groups["field"].Value) : (null, null);
     }
 
+    /// <summary>
+    /// Most space-separated parts <see cref="NumbersIn"/> joins into one reading (ADR 0014,
+    /// amendment of 2026-12-01, length before match). A space-grouped amount has a first group
+    /// of 1–3 digits and further groups of exactly 3 digits; the decimal group is attached to the
+    /// last part by <c>,</c> or <c>.</c> (a space is never a decimal point), so it adds no part:
+    /// <c>12 345 678,90</c> is 4 digit groups in 3 parts. Six parts cover every amount below
+    /// 10^18 with its decimals, far above any invoice amount.
+    /// </summary>
+    public const int MaxJoinedGroups = 6;
+
     /// <summary>Every number the quote can be read as; see ADR 0007 for the accepted forms.</summary>
-    internal static HashSet<decimal> NumbersIn(string quote)
+    public static HashSet<decimal> NumbersIn(string quote)
     {
         var numbers = new HashSet<decimal>();
         foreach (Match match in NumberRun.Matches(quote))
@@ -210,10 +222,12 @@ public sealed class SourceQuoteRule : IValidationRule
             var parts = match.Groups["run"].Value.Split(' ');
 
             // With a space as thousands separator the run may join neighbouring numbers
-            // ("2 10,00"), so every contiguous sequence of space-separated parts is a candidate.
+            // ("2 10,00"), so every contiguous sequence of at most MaxJoinedGroups
+            // space-separated parts is a candidate. The bound keeps a long run linear.
             for (var start = 0; start < parts.Length; start++)
             {
-                for (var end = start; end < parts.Length; end++)
+                var stop = Math.Min(parts.Length, start + MaxJoinedGroups);
+                for (var end = start; end < stop; end++)
                 {
                     var text = string.Join(' ', parts, start, end - start + 1);
                     foreach (var number in Readings(text))
@@ -495,7 +509,8 @@ public sealed class SourceQuoteRule : IValidationRule
         // ADR 0007 checks first, then rule 1 (length), rule 2 (line span) and, for an address,
         // the part check. A value that passes the ADR 0007 checks becomes a candidate for rules
         // 3 and 4, also when it failed rule 1, rule 2 or the part check (it then keeps that
-        // reason but still counts as a partner in rule 3).
+        // reason but still counts as a partner in rule 3). Exception: a number or date value
+        // with a too-long quote gets the rule 1 reason before the value match and is no candidate.
         private void CheckOne(InvoiceValue value, Func<string, bool> matches, IReadOnlyList<string>? parts)
         {
             _checked++;
@@ -511,6 +526,16 @@ public sealed class SourceQuoteRule : IValidationRule
             if (occurrences.Count == 0)
             {
                 _reasons[value.Path] = QuoteNotFound;
+                return;
+            }
+
+            // Rule 1 before the value match for numbers and dates (ADR 0014, amendment of
+            // 2026-12-01, length before match): a too-long quote is never read for numbers or
+            // dates, and such a value is no candidate for rules 3 and 4. A text value keeps the
+            // cheap containment match first and stays a candidate when it matches.
+            if (quote.Length > MaxQuoteLength && value.Value is decimal or DateOnly)
+            {
+                _reasons[value.Path] = QuoteTooLong(quote.Length);
                 return;
             }
 
