@@ -50,7 +50,9 @@ internal static class AddressPartsCheck
     /// The placements of an address that passed every earlier check, one per admissible quote
     /// occurrence (<paramref name="anchors"/>) that finds every part: per part, the occurrences
     /// that part may take there. A placement of rule 3 picks one occurrence per part. With one
-    /// part, the only choice is the anchor itself, so rule 3 compares the quote as before. With
+    /// part, the only choice is the anchor itself: the whole quote occurrence is the one range,
+    /// so rule 3 compares the quote as before only when the other address has one part too, and
+    /// otherwise compares this range against the other address's found parts. With
     /// more, the first part may take any of its occurrences that lie inside the anchor, every
     /// further part any occurrence inside the anchor's window (as in <see cref="Reason"/>).
     /// </summary>
