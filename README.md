@@ -33,7 +33,7 @@ This is what makes the output reproducible and auditable: the same PDF with the 
 1. **Read the PDF.** `PdfTextReader` reads the text of the PDF (see [Reading PDF invoices](#reading-pdf-invoices)).
 2. **Ask the model.** `InvoiceExtractor` sends the system prompt (`src/InvoiceCheck/Extraction/Prompts/extract-invoice.md`, embedded in the build; the only place the prompt text lives), the invoice text and a JSON schema to the model endpoint. The model returns every field as `{ "value": …, "sourceQuote": … }`, with `null` where the invoice states nothing. The prompt asks for:
    - the shortest verbatim quote that contains the value **as printed** — amounts, quantities, rates and dates are converted only in the value, never in the quote;
-   - one line where possible, never more than 3 lines or 160 characters (the limits of checks 4 and 5 of the source-quote rule, filled in from `SourceQuoteRule`);
+   - one line where possible, never more than 3 lines or 160 characters (the limits of checks 4 and 5 of the source-quote rule, filled in from `QuoteScope`);
    - a quote that supports exactly one field and is never a longer passage that also holds other fields' values. Fields of different kinds may share one printing (on an invoice with one line item whose net amount is printed once, on that item's line, the item's net amount and the net total may both quote that line); two values of the same kind (the supplier's and the recipient's name, address, VAT ID or IBAN) never do;
    - a line item's quantity, unit price and net amount from that item's own line, and the unit printed for its quantity (`h`, `pcs`, `month`, `%`) as `unit` (else `null`);
    - each party's values from where they are printed for that party — the supplier's block or footer, the recipient's block — never from the other party's block;
@@ -420,6 +420,7 @@ Every decision behind the behaviour above is recorded under `docs/adr/`:
 - [ADR 0016](docs/adr/0016-base-url-shape.md) — base URL shape
 - [ADR 0017](docs/adr/0017-single-file-packaging.md) — single-file packaging
 - [ADR 0018](docs/adr/0018-live-repeatability-test.md) — the opt-in live repeatability test
+- [ADR 0019](docs/adr/0019-typed-field-path.md) — one typed field path, and dependencies that point inward
 
 ## For Contributors / AI Agents
 

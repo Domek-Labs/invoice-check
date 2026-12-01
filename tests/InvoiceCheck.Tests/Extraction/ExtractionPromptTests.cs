@@ -1,4 +1,5 @@
 using InvoiceCheck.Extraction;
+using InvoiceCheck.Validation;
 using InvoiceCheck.Validation.Rules;
 
 namespace InvoiceCheck.Tests.Extraction;
@@ -26,8 +27,8 @@ public class ExtractionPromptTests
     {
         var prompt = ExtractionPrompts.ExtractInvoice;
 
-        Assert.Equal(160, SourceQuoteRule.MaxQuoteLength);
-        Assert.Equal(3, SourceQuoteRule.MaxQuoteLines);
+        Assert.Equal(160, QuoteScope.MaxQuoteLength);
+        Assert.Equal(3, QuoteScope.MaxQuoteLines);
         Assert.Contains("one line of the invoice where possible", prompt, StringComparison.Ordinal);
         Assert.Contains("never more than 3 lines and never more than 160 characters", prompt, StringComparison.Ordinal);
     }
@@ -155,7 +156,7 @@ public class ExtractionPromptTests
     [Fact]
     public void TheLineSpanReasonNamesTheRulesLimit()
     {
-        Assert.Equal($"quote spans more than {SourceQuoteRule.MaxQuoteLines} lines", SourceQuoteRule.QuoteSpansTooManyLines);
+        Assert.Equal($"quote spans more than {QuoteScope.MaxQuoteLines} lines", SourceQuoteRule.QuoteSpansTooManyLines);
     }
 
     private static string RepositoryRoot()

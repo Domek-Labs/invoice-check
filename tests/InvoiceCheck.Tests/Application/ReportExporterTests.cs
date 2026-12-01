@@ -4,7 +4,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using InvoiceCheck.Application;
 using InvoiceCheck.Domain;
-using InvoiceCheck.Pages;
 using InvoiceCheck.Tests.Fixtures;
 using InvoiceCheck.Validation;
 using InvoiceCheck.Validation.Rules;
@@ -63,7 +62,7 @@ public class ReportExporterTests
         Assert.StartsWith("Parties,Supplier.Name,'-x,'-x,Fail,", Row(lines, "Supplier.Name"), StringComparison.Ordinal);
         foreach (var (value, line) in report.Values.Zip(lines.Skip(1)))
         {
-            Assert.StartsWith(ResultModel.SectionTitle(value.Path) + "," + value.Path + ",", line, StringComparison.Ordinal);
+            Assert.StartsWith(ValueSections.TitleOf(value.Path) + "," + value.Path + ",", line, StringComparison.Ordinal);
             Assert.Contains("," + StatusPresentation.For(value.Status).Label + ",", line, StringComparison.Ordinal);
         }
 
@@ -205,7 +204,7 @@ public class ReportExporterTests
         var lines = Lines(ReportExporter.Csv(report));
         var json = JsonNode.Parse(ReportExporter.JsonBytes(report))!;
 
-        Assert.Equal("Totals", ResultModel.SectionTitle("TaxExemptionNote"));
+        Assert.Equal("Totals", ValueSections.TitleOf("TaxExemptionNote"));
         Assert.Equal($"Totals,TaxExemptionNote,{note},{note},Pass,", Row(lines, "TaxExemptionNote"));
         var value = Assert.Single(json["values"]!.AsArray(), v => v!["path"]!.GetValue<string>() == "TaxExemptionNote")!;
         Assert.Equal(note, value["value"]!.GetValue<string>());
@@ -229,7 +228,7 @@ public class ReportExporterTests
         var lines = Lines(ReportExporter.Csv(report));
         var json = JsonNode.Parse(ReportExporter.JsonBytes(report))!;
 
-        Assert.Equal("Line items", ResultModel.SectionTitle("LineItems[1].Unit"));
+        Assert.Equal("Line items", ValueSections.TitleOf("LineItems[1].Unit"));
         Assert.Equal("Line items,LineItems[1].Unit,%,\"2 % 25 12,00 3,00\",Pass,", Row(lines, "LineItems[1].Unit"));
         var paths = json["values"]!.AsArray().Select(v => v!["path"]!.GetValue<string>()).ToList();
         Assert.Equal(paths.IndexOf("LineItems[1].Quantity") + 1, paths.IndexOf("LineItems[1].Unit"));

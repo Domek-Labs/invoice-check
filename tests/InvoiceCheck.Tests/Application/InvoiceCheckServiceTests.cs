@@ -703,7 +703,7 @@ public class InvoiceCheckServiceTests
     }
 
     private static string FilledPromptFile() =>
-        ExtractionPrompts.Fill(File.ReadAllText(PromptFile()), SourceQuoteRule.MaxQuoteLength, SourceQuoteRule.MaxQuoteLines);
+        ExtractionPrompts.Fill(File.ReadAllText(PromptFile()), QuoteScope.MaxQuoteLength, QuoteScope.MaxQuoteLines);
 
     private static string PromptFile() =>
         Path.Combine(RepositoryRoot(), "src", "InvoiceCheck", "Extraction", "Prompts", "extract-invoice.md");

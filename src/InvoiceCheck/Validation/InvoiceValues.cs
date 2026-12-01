@@ -1,4 +1,3 @@
-using System.Globalization;
 using InvoiceCheck.Domain;
 
 namespace InvoiceCheck.Validation;
@@ -54,7 +53,8 @@ public sealed record InvoiceValue(string Path, ValueKind Kind, object? Value, st
 /// Decision: docs/adr/0007-model-proposes-code-decides.md (walk order and path notation;
 /// <c>TaxExemptionNote</c> after <c>Currency</c>: amendment of 2026-12-01;
 /// <c>LineItems[i].Unit</c> after <c>Quantity</c>: ADR 0003, amendment of 2026-12-01, unit),
-/// docs/adr/0011-extraction-pipeline.md (shared with the report)
+/// docs/adr/0011-extraction-pipeline.md (shared with the report),
+/// docs/adr/0019-typed-field-path.md (paths built through <see cref="FieldPath"/>)
 /// </summary>
 public static class InvoiceValues
 {
@@ -64,54 +64,54 @@ public static class InvoiceValues
         ArgumentNullException.ThrowIfNull(invoice);
 
         var values = new List<InvoiceValue>();
-        Add(values, "Number", ValueKind.Text, invoice.Number);
-        Add(values, "IssueDate", invoice.IssueDate);
-        AddParty(values, "Supplier", invoice.Supplier);
-        AddParty(values, "Recipient", invoice.Recipient);
-        Add(values, "Currency", ValueKind.Currency, invoice.Currency);
-        Add(values, "TaxExemptionNote", ValueKind.Text, invoice.TaxExemptionNote);
+        Add(values, FieldPath.Value("Number"), ValueKind.Text, invoice.Number);
+        Add(values, FieldPath.Value("IssueDate"), invoice.IssueDate);
+        AddParty(values, FieldPath.SupplierName, invoice.Supplier);
+        AddParty(values, FieldPath.RecipientName, invoice.Recipient);
+        Add(values, FieldPath.Value("Currency"), ValueKind.Currency, invoice.Currency);
+        Add(values, FieldPath.Value("TaxExemptionNote"), ValueKind.Text, invoice.TaxExemptionNote);
 
         for (var i = 0; i < invoice.LineItems.Count; i++)
         {
             var line = invoice.LineItems[i];
-            var path = $"LineItems[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
-            Add(values, $"{path}.Description", ValueKind.Text, line.Description);
-            Add(values, $"{path}.Quantity", ValueKind.Number, line.Quantity);
-            Add(values, $"{path}.Unit", ValueKind.Text, line.Unit);
-            Add(values, $"{path}.UnitPrice", ValueKind.Money, line.UnitPrice);
-            Add(values, $"{path}.NetAmount", ValueKind.Money, line.NetAmount);
-            Add(values, $"{path}.TaxRate", ValueKind.Number, line.TaxRate);
+            var index = i + 1;
+            Add(values, FieldPath.LineItem(index, "Description"), ValueKind.Text, line.Description);
+            Add(values, FieldPath.LineItem(index, "Quantity"), ValueKind.Number, line.Quantity);
+            Add(values, FieldPath.LineItem(index, "Unit"), ValueKind.Text, line.Unit);
+            Add(values, FieldPath.LineItem(index, "UnitPrice"), ValueKind.Money, line.UnitPrice);
+            Add(values, FieldPath.LineItem(index, "NetAmount"), ValueKind.Money, line.NetAmount);
+            Add(values, FieldPath.LineItem(index, "TaxRate"), ValueKind.Number, line.TaxRate);
         }
 
         for (var i = 0; i < invoice.TaxBreakdown.Count; i++)
         {
             var line = invoice.TaxBreakdown[i];
-            var path = $"TaxBreakdown[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
-            Add(values, $"{path}.Rate", ValueKind.Number, line.Rate);
-            Add(values, $"{path}.Net", ValueKind.Money, line.Net);
-            Add(values, $"{path}.Tax", ValueKind.Money, line.Tax);
+            var index = i + 1;
+            Add(values, FieldPath.TaxLine(index, "Rate"), ValueKind.Number, line.Rate);
+            Add(values, FieldPath.TaxLine(index, "Net"), ValueKind.Money, line.Net);
+            Add(values, FieldPath.TaxLine(index, "Tax"), ValueKind.Money, line.Tax);
         }
 
-        Add(values, "NetTotal", ValueKind.Money, invoice.NetTotal);
-        Add(values, "TaxTotal", ValueKind.Money, invoice.TaxTotal);
-        Add(values, "GrossTotal", ValueKind.Money, invoice.GrossTotal);
+        Add(values, FieldPath.Value("NetTotal"), ValueKind.Money, invoice.NetTotal);
+        Add(values, FieldPath.Value("TaxTotal"), ValueKind.Money, invoice.TaxTotal);
+        Add(values, FieldPath.Value("GrossTotal"), ValueKind.Money, invoice.GrossTotal);
         return values;
     }
 
     private static void AddParty(List<InvoiceValue> values, string party, Party value)
     {
-        Add(values, $"{party}.Name", ValueKind.Text, value.Name);
-        Add(values, $"{party}.Address", ValueKind.Text, value.Address);
-        Add(values, $"{party}.VatId", ValueKind.Identifier, value.VatId);
-        Add(values, $"{party}.Iban", ValueKind.Identifier, value.Iban);
+        Add(values, FieldPath.Party(party, "Name"), ValueKind.Text, value.Name);
+        Add(values, FieldPath.Party(party, "Address"), ValueKind.Text, value.Address);
+        Add(values, FieldPath.Party(party, "VatId"), ValueKind.Identifier, value.VatId);
+        Add(values, FieldPath.Party(party, "Iban"), ValueKind.Identifier, value.Iban);
     }
 
-    private static void Add(List<InvoiceValue> values, string path, ValueKind kind, Extracted<string?> value) =>
-        values.Add(new InvoiceValue(path, kind, value.Value, value.SourceQuote));
+    private static void Add(List<InvoiceValue> values, FieldPath path, ValueKind kind, Extracted<string?> value) =>
+        values.Add(new InvoiceValue(path.ToString(), kind, value.Value, value.SourceQuote));
 
-    private static void Add(List<InvoiceValue> values, string path, ValueKind kind, Extracted<decimal?> value) =>
-        values.Add(new InvoiceValue(path, kind, value.Value, value.SourceQuote));
+    private static void Add(List<InvoiceValue> values, FieldPath path, ValueKind kind, Extracted<decimal?> value) =>
+        values.Add(new InvoiceValue(path.ToString(), kind, value.Value, value.SourceQuote));
 
-    private static void Add(List<InvoiceValue> values, string path, Extracted<DateOnly?> value) =>
-        values.Add(new InvoiceValue(path, ValueKind.Date, value.Value, value.SourceQuote));
+    private static void Add(List<InvoiceValue> values, FieldPath path, Extracted<DateOnly?> value) =>
+        values.Add(new InvoiceValue(path.ToString(), ValueKind.Date, value.Value, value.SourceQuote));
 }

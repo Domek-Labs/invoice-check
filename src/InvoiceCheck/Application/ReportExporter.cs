@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using InvoiceCheck.Pages;
 using InvoiceCheck.Web;
 
 namespace InvoiceCheck.Application;
@@ -13,7 +12,7 @@ namespace InvoiceCheck.Application;
 /// <item><b>CSV</b>: header <c>section,field,value,source quote,status,reason</c> and one row per
 /// <see cref="CheckReport.Values"/> entry in report order; RFC 4180 (separator <c>,</c>, CRLF after
 /// every record, a field containing <c>,</c>, <c>"</c>, CR or LF quoted with <c>"</c> doubled),
-/// UTF-8 with BOM. <c>section</c> is <see cref="ResultModel.SectionTitle"/>, <c>status</c> the label
+/// UTF-8 with BOM. <c>section</c> is <see cref="ValueSections.TitleOf"/>, <c>status</c> the label
 /// from <see cref="StatusPresentation"/> (e.g. <c>Line not confirmed</c> for an
 /// <c>Unplaced</c> value), <c>reason</c> the reasons joined with <c> | </c>; a
 /// <c>null</c> value or quote is an empty cell. Values are written as the report formats them
@@ -79,7 +78,7 @@ public static class ReportExporter
         {
             string?[] cells =
             [
-                ResultModel.SectionTitle(value.Path),
+                ValueSections.TitleOf(value.Path),
                 value.Path,
                 value.Value,
                 value.SourceQuote,

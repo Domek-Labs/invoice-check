@@ -60,59 +60,21 @@ public sealed class ResultModel(ReportStore store) : PageModel
         Guid.TryParse(id, out guid) ? store.Get(guid) : null;
 
     /// <summary>
-    /// Groups verdicts by path into parties (<c>Supplier.*</c>, <c>Recipient.*</c>), header
-    /// (<c>Number</c>, <c>IssueDate</c>, <c>Currency</c>), line items (<c>LineItems[*]</c>) and
-    /// totals (<c>TaxExemptionNote</c>, <c>TaxBreakdown[*]</c>, <c>NetTotal</c>, <c>TaxTotal</c>,
-    /// <c>GrossTotal</c>; the note stands in for the tax breakdown, ADR 0003 amendment of
-    /// 2026-12-01), keeping
-    /// report order within a section. A path that fits none goes to "Other values", so no value is
-    /// ever dropped. Sections without values are left out. The classification is
-    /// <see cref="SectionTitle"/>, which the CSV export uses as well.
+    /// Groups verdicts into the sections of <see cref="ValueSections"/> (parties, header, line
+    /// items, totals, other values), keeping report order within a section. A path that fits none
+    /// goes to "Other values", so no value is ever dropped. Sections without values are left out.
+    /// The classification is <see cref="ValueSections.IndexOf"/>, which the CSV export uses as well.
     /// </summary>
     public static IReadOnlyList<ValueSection> Group(IReadOnlyList<ValueVerdict> values)
     {
         ArgumentNullException.ThrowIfNull(values);
 
-        var groups = SectionTitles.Select(_ => new List<ValueVerdict>()).ToArray();
+        var groups = ValueSections.Titles.Select(_ => new List<ValueVerdict>()).ToArray();
         foreach (var value in values)
         {
-            groups[SectionIndex(value.Path)].Add(value);
+            groups[ValueSections.IndexOf(value.Path)].Add(value);
         }
 
-        return [.. SectionTitles.Zip(groups, (title, list) => new ValueSection(title, list)).Where(s => s.Values.Count > 0)];
-    }
-
-    /// <summary>The title of the section a value path belongs to, as <see cref="Group"/> shows it.</summary>
-    public static string SectionTitle(string path)
-    {
-        ArgumentNullException.ThrowIfNull(path);
-        return SectionTitles[SectionIndex(path)];
-    }
-
-    private static readonly string[] SectionTitles = ["Parties", "Header", "Line items", "Totals", "Other values"];
-
-    private static int SectionIndex(string path)
-    {
-        if (path.StartsWith("Supplier.", StringComparison.Ordinal) || path.StartsWith("Recipient.", StringComparison.Ordinal))
-        {
-            return 0;
-        }
-
-        if (path is "Number" or "IssueDate" or "Currency")
-        {
-            return 1;
-        }
-
-        if (path.StartsWith("LineItems[", StringComparison.Ordinal))
-        {
-            return 2;
-        }
-
-        if (path.StartsWith("TaxBreakdown[", StringComparison.Ordinal) || path is "NetTotal" or "TaxTotal" or "GrossTotal" or "TaxExemptionNote")
-        {
-            return 3;
-        }
-
-        return 4;
+        return [.. ValueSections.Titles.Zip(groups, (title, list) => new ValueSection(title, list)).Where(s => s.Values.Count > 0)];
     }
 }

@@ -6,6 +6,8 @@ Amended by: `docs/adr/0016-base-url-shape.md` (#30): the form also rejects a bas
 
 Amended: 2026-12-01 (#49) — the downloads carry the status `Unplaced` and an `unplaced` array per rule result. See "Amendment of 2026-12-01: unplaced values in the downloads" below.
 
+Amended: 2026-12-01 (#54) — the CSV `section` column comes from `ValueSections.TitleOf(path)` (formerly `ResultModel.SectionTitle(path)`), still the one classification the result page groups by; the output is unchanged. See ADR 0019 (`docs/adr/0019-typed-field-path.md`).
+
 ## Context
 
 The model endpoint is set by configuration only (ADR 0009). The user must see which endpoint is in use and be able to point the tool at another one without editing files, and the checked values must be usable outside the tool. Four things have to be decided: how a change made in the UI reaches the next model call and how it is undone, how the API key is handled on a page that edits it, what the two download formats look like byte for byte, and how a CSV opened in a spreadsheet tool is kept from running cell content as a formula.
@@ -63,7 +65,7 @@ The Settings page uses the same redaction (operator decision on #12): it never s
 **CSV.** RFC 4180, UTF-8 **with** BOM (written explicitly before the body), content type `text/csv; charset=utf-8`.
 
 - Header `section,field,value,source quote,status,reason`; one record per `CheckReport.Values` entry in report order; every record, the last one included, ends with CRLF. An `Unreadable` report has the header only.
-- `section` is `ResultModel.SectionTitle(path)`, the same classification the result page groups by (no second copy of the path rules). In report order (`Number`, `IssueDate`, `Supplier.*`, …, `Currency`, …) the column is not monotonic; that is expected.
+- `section` is `ValueSections.TitleOf(path)` (`ResultModel.SectionTitle(path)` before #54, see ADR 0019), the same classification the result page groups by (no second copy of the path rules). In report order (`Number`, `IssueDate`, `Supplier.*`, …, `Currency`, …) the column is not monotonic; that is expected.
 - `value` and `source quote` are written as the report holds them; `null` (a `Missing` value) is an empty cell. Numbers and dates therefore appear exactly as formatted in the report (`1234.56`, `-12.50`, `2026-11-30`); the current culture is never consulted.
 - `status` is the label from `StatusPresentation` (`Pass`, `Fail`, `Not checked`, `Missing`); `reason` joins the value's reasons with ` | `.
 - Quoting: a field containing `,`, `"`, CR or LF is enclosed in `"`, with `"` doubled.

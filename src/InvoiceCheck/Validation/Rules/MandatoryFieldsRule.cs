@@ -9,7 +9,7 @@ namespace InvoiceCheck.Validation.Rules;
 /// is checked against the full-invoice list, otherwise against the small-invoice list; above
 /// <see cref="RecipientVatIdLimit"/> the recipient's VAT ID is required as well. A currency other
 /// than EUR is not applicable; EUR is the code <c>EUR</c> (any case), the symbol <c>€</c>, or one
-/// of the EUR currency names of <see cref="SourceQuoteRule"/> (<c>Euro</c>, <c>Euros</c>, any
+/// of the EUR currency names of <see cref="CurrencyNames"/> (<c>Euro</c>, <c>Euros</c>, any
 /// case; amendment of 2026-12-01 in docs/adr/0007-model-proposes-code-decides.md). One result: <c>Fail</c> lists every missing field path in a fixed
 /// order, in the reason and in <c>Fields</c>, and names the first one in <c>Field</c>;
 /// <c>Field</c> is null and <c>Fields</c> empty on Pass and NotApplicable. A line item without a
@@ -36,10 +36,10 @@ public sealed class MandatoryFieldsRule : IValidationRule
     public const decimal RecipientVatIdLimit = 10_000.00m;
 
     /// <summary>
-    /// Path used for the small-invoice "tax rate" requirement, which is met by any
-    /// <c>TaxBreakdown[i].Rate</c> or <c>LineItems[i].TaxRate</c>.
+    /// Path used for the small-invoice "tax rate" requirement, which is met by any tax-line rate
+    /// or line-item tax rate: <see cref="FieldPath.TaxRate"/> in string form.
     /// </summary>
-    public const string TaxRateField = "TaxRate";
+    public const string TaxRateField = FieldPath.TaxRateName;
 
     /// <summary>The note in the reason when a tax exemption note stands in for the tax breakdown.</summary>
     public const string ExemptionNoteText = "tax exemption note instead of tax breakdown";
@@ -118,38 +118,37 @@ public sealed class MandatoryFieldsRule : IValidationRule
     private static bool IsEuro(string currency) =>
         string.Equals(currency, "EUR", StringComparison.OrdinalIgnoreCase)
         || currency == "€"
-        || SourceQuoteRule.IsoOfCurrencyName(currency) == "EUR";
+        || CurrencyNames.IsoOf(currency) == "EUR";
 
     /// <summary>Full invoice, § 11 (1) UStG, in the order of the mapping table in ADR 0006.</summary>
     private static List<string> MissingFull(Invoice invoice, bool recipientVatIdRequired, bool exemptionNote, List<int> acceptedWithoutQuantity)
     {
         var missing = new List<string>();
-        Require(missing, invoice.Supplier.Name, "Supplier.Name");
-        Require(missing, invoice.Supplier.Address, "Supplier.Address");
-        Require(missing, invoice.Recipient.Name, "Recipient.Name");
-        Require(missing, invoice.Recipient.Address, "Recipient.Address");
-        Require(missing, invoice.Supplier.VatId, "Supplier.VatId");
+        Require(missing, invoice.Supplier.Name, FieldPath.Supplier("Name"));
+        Require(missing, invoice.Supplier.Address, FieldPath.Supplier("Address"));
+        Require(missing, invoice.Recipient.Name, FieldPath.Recipient("Name"));
+        Require(missing, invoice.Recipient.Address, FieldPath.Recipient("Address"));
+        Require(missing, invoice.Supplier.VatId, FieldPath.Supplier("VatId"));
         if (recipientVatIdRequired)
         {
-            Require(missing, invoice.Recipient.VatId, "Recipient.VatId");
+            Require(missing, invoice.Recipient.VatId, FieldPath.Recipient("VatId"));
         }
 
-        Require(missing, invoice.IssueDate, "IssueDate");
-        Require(missing, invoice.Number, "Number");
+        Require(missing, invoice.IssueDate, FieldPath.Value("IssueDate"));
+        Require(missing, invoice.Number, FieldPath.Value("Number"));
         RequireLineItems(missing, invoice, acceptedWithoutQuantity);
 
         if (invoice.TaxBreakdown.Count == 0 && !exemptionNote)
         {
-            missing.Add("TaxBreakdown");
+            missing.Add(FieldPath.TaxBreakdown.ToString());
         }
 
         for (var i = 0; i < invoice.TaxBreakdown.Count; i++)
         {
             var line = invoice.TaxBreakdown[i];
-            var path = $"TaxBreakdown[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
-            Require(missing, line.Net, $"{path}.Net");
-            Require(missing, line.Rate, $"{path}.Rate");
-            Require(missing, line.Tax, $"{path}.Tax");
+            Require(missing, line.Net, FieldPath.TaxLine(i + 1, "Net"));
+            Require(missing, line.Rate, FieldPath.TaxLine(i + 1, "Rate"));
+            Require(missing, line.Tax, FieldPath.TaxLine(i + 1, "Tax"));
         }
 
         return missing;
@@ -159,18 +158,18 @@ public sealed class MandatoryFieldsRule : IValidationRule
     private static List<string> MissingSmall(Invoice invoice, bool exemptionNote, List<int> acceptedWithoutQuantity)
     {
         var missing = new List<string>();
-        Require(missing, invoice.Supplier.Name, "Supplier.Name");
-        Require(missing, invoice.Supplier.Address, "Supplier.Address");
-        Require(missing, invoice.IssueDate, "IssueDate");
+        Require(missing, invoice.Supplier.Name, FieldPath.Supplier("Name"));
+        Require(missing, invoice.Supplier.Address, FieldPath.Supplier("Address"));
+        Require(missing, invoice.IssueDate, FieldPath.Value("IssueDate"));
         RequireLineItems(missing, invoice, acceptedWithoutQuantity);
 
         var anyRate = invoice.TaxBreakdown.Any(t => t.Rate.HasValue) || invoice.LineItems.Any(l => l.TaxRate.HasValue);
         if (!anyRate && !exemptionNote)
         {
-            missing.Add(TaxRateField);
+            missing.Add(FieldPath.TaxRate.ToString());
         }
 
-        Require(missing, invoice.GrossTotal, "GrossTotal");
+        Require(missing, invoice.GrossTotal, FieldPath.Value("GrossTotal"));
         return missing;
     }
 
@@ -195,13 +194,12 @@ public sealed class MandatoryFieldsRule : IValidationRule
     {
         if (invoice.LineItems.Count == 0)
         {
-            missing.Add("LineItems");
+            missing.Add(FieldPath.LineItems.ToString());
         }
 
         for (var i = 0; i < invoice.LineItems.Count; i++)
         {
             var line = invoice.LineItems[i];
-            var path = $"LineItems[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
             var hasDescription = !string.IsNullOrWhiteSpace(line.Description.Value);
             if (!line.Quantity.HasValue && hasDescription && line.NetAmount.HasValue)
             {
@@ -209,27 +207,27 @@ public sealed class MandatoryFieldsRule : IValidationRule
             }
             else
             {
-                Require(missing, line.Quantity, $"{path}.Quantity");
+                Require(missing, line.Quantity, FieldPath.LineItem(i + 1, "Quantity"));
             }
 
-            Require(missing, line.Description, $"{path}.Description");
+            Require(missing, line.Description, FieldPath.LineItem(i + 1, "Description"));
         }
     }
 
-    private static void Require(List<string> missing, Extracted<string?> value, string path)
+    private static void Require(List<string> missing, Extracted<string?> value, FieldPath path)
     {
         if (string.IsNullOrWhiteSpace(value.Value))
         {
-            missing.Add(path);
+            missing.Add(path.ToString());
         }
     }
 
-    private static void Require<T>(List<string> missing, Extracted<T?> value, string path)
+    private static void Require<T>(List<string> missing, Extracted<T?> value, FieldPath path)
         where T : struct
     {
         if (!value.HasValue)
         {
-            missing.Add(path);
+            missing.Add(path.ToString());
         }
     }
 }
