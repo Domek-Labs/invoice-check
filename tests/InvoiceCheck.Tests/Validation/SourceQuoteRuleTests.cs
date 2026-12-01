@@ -741,7 +741,7 @@ public class SourceQuoteRuleTests
     private static LineItem Item(string description, string descriptionQuote) => new() { Description = Str(description, descriptionQuote) };
 
     [Fact]
-    public void AQuantityQuotedFromTheAdjacentItemsLineFails()
+    public void AQuantityQuotedFromTheAdjacentItemsLineIsUnplaced()
     {
         // Review example 16 of #9: the quantity of item 1 quoted from item 2's line.
         // Item 2 is extracted too: its description on the line below item 1 keeps that line from
@@ -754,8 +754,14 @@ public class SourceQuoteRuleTests
 
         var result = Check(new Invoice([item, second]), ItemTable);
 
-        Assert.Equal(["LineItems[1].Quantity"], result.Fields);
-        Assert.Equal("LineItems[1].Quantity: quote not on the line of item 1", result.Reason);
+        // Rule 4 reports the value as unplaced, not as failed (amendment of 2026-12-01, unplaced values).
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Fields);
+        Assert.Equal(["LineItems[1].Quantity"], result.Unplaced);
+        Assert.Equal(
+            "3 values checked; every quote found in the document and matching its value; "
+            + "unplaced: LineItems[1].Quantity (quote not on the line of item 1).",
+            result.Reason);
     }
 
     [Fact]
@@ -793,7 +799,7 @@ public class SourceQuoteRuleTests
     }
 
     [Fact]
-    public void UnitPriceAndNetAmountFromTheAdjacentLineFailWithTheirItemNumber()
+    public void UnitPriceAndNetAmountFromTheAdjacentLineAreUnplacedWithTheirItemNumber()
     {
         var second = Item("Travel flat fee", "Travel flat fee") with
         {
@@ -803,9 +809,13 @@ public class SourceQuoteRuleTests
 
         var result = Check(new Invoice([new LineItem(), second]), ItemTable);
 
-        Assert.Equal(["LineItems[2].UnitPrice", "LineItems[2].NetAmount"], result.Fields);
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Fields);
+        Assert.Equal(["LineItems[2].UnitPrice", "LineItems[2].NetAmount"], result.Unplaced);
         Assert.Equal(
-            "LineItems[2].UnitPrice: quote not on the line of item 2; LineItems[2].NetAmount: quote not on the line of item 2",
+            "3 values checked; every quote found in the document and matching its value; "
+            + "unplaced: LineItems[2].UnitPrice (quote not on the line of item 2); "
+            + "unplaced: LineItems[2].NetAmount (quote not on the line of item 2).",
             result.Reason);
     }
 
@@ -853,9 +863,14 @@ public class SourceQuoteRuleTests
         NetAmount = Num(3.00m, numbersQuote),
     };
 
-    private const string NumbersBelowFields =
-        "LineItems[2].Quantity: quote not on the line of item 2; LineItems[2].UnitPrice: quote not on the line of item 2; "
-        + "LineItems[2].NetAmount: quote not on the line of item 2";
+    private static readonly string[] NumbersBelowPaths = ["LineItems[2].Quantity", "LineItems[2].UnitPrice", "LineItems[2].NetAmount"];
+
+    // Two descriptions and three numbers checked; the three numbers of item 2 are unplaced.
+    private const string NumbersBelowReason =
+        "5 values checked; every quote found in the document and matching its value; "
+        + "unplaced: LineItems[2].Quantity (quote not on the line of item 2); "
+        + "unplaced: LineItems[2].UnitPrice (quote not on the line of item 2); "
+        + "unplaced: LineItems[2].NetAmount (quote not on the line of item 2).";
 
     [Fact]
     public void NumbersOnTheLineDirectlyBelowTheirDescriptionPass()
@@ -866,18 +881,21 @@ public class SourceQuoteRuleTests
         var result = Check(new Invoice([first, Surcharge(NumbersLine)]), source);
 
         Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Unplaced);
     }
 
     [Fact]
-    public void NumbersTwoLinesBelowTheirDescriptionFail()
+    public void NumbersTwoLinesBelowTheirDescriptionAreUnplaced()
     {
         const string source = "Consulting hours 2 x 50,00 = 100,00\nHandling surcharge\nas agreed\n2 % 25 12,00 3,00";
         var first = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00");
 
         var result = Check(new Invoice([first, Surcharge(NumbersLine)]), source);
 
-        Assert.Equal(["LineItems[2].Quantity", "LineItems[2].UnitPrice", "LineItems[2].NetAmount"], result.Fields);
-        Assert.Equal(NumbersBelowFields, result.Reason);
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Fields);
+        Assert.Equal(NumbersBelowPaths, result.Unplaced);
+        Assert.Equal(NumbersBelowReason, result.Reason);
     }
 
     [Fact]
@@ -888,11 +906,11 @@ public class SourceQuoteRuleTests
 
         var result = Check(new Invoice([first, Surcharge(NumbersLine)]), source);
 
-        Assert.Equal(NumbersBelowFields, result.Reason);
+        Assert.Equal(NumbersBelowReason, result.Reason);
     }
 
     [Fact]
-    public void TheLineBelowFailsWhenItHoldsAnotherItemsDescription()
+    public void TheLineBelowDoesNotCountWhenItHoldsAnotherItemsDescription()
     {
         const string source = "Consulting hours 2 x 50,00 = 100,00\nHandling surcharge\nPackaging 2 % 25 12,00 3,00";
         var first = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00");
@@ -900,19 +918,25 @@ public class SourceQuoteRuleTests
 
         var result = Check(new Invoice([first, Surcharge(NumbersLine), third]), source);
 
-        Assert.Equal(["LineItems[2].Quantity", "LineItems[2].UnitPrice", "LineItems[2].NetAmount"], result.Fields);
-        Assert.Equal(NumbersBelowFields, result.Reason);
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Equal(NumbersBelowPaths, result.Unplaced);
+        Assert.Equal(
+            "6 values checked; every quote found in the document and matching its value; "
+            + "unplaced: LineItems[2].Quantity (quote not on the line of item 2); "
+            + "unplaced: LineItems[2].UnitPrice (quote not on the line of item 2); "
+            + "unplaced: LineItems[2].NetAmount (quote not on the line of item 2).",
+            result.Reason);
     }
 
     [Fact]
-    public void NumbersOnTheLineAboveTheirDescriptionStillFail()
+    public void NumbersOnTheLineAboveTheirDescriptionAreStillUnplaced()
     {
         const string source = "Consulting hours 2 x 50,00 = 100,00\n2 % 25 12,00 3,00\nHandling surcharge";
         var first = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00");
 
         var result = Check(new Invoice([first, Surcharge(NumbersLine)]), source);
 
-        Assert.Equal(NumbersBelowFields, result.Reason);
+        Assert.Equal(NumbersBelowReason, result.Reason);
     }
 
     [Fact]
@@ -923,7 +947,58 @@ public class SourceQuoteRuleTests
 
         var result = Check(new Invoice([item]), source);
 
-        Assert.Equal("LineItems[1].NetAmount: quote not on the line of item 1", result.Reason);
+        Assert.Equal(["LineItems[1].NetAmount"], result.Unplaced);
+        Assert.Equal(
+            "2 values checked; every quote found in the document and matching its value; "
+            + "unplaced: LineItems[1].NetAmount (quote not on the line of item 1).",
+            result.Reason);
+    }
+
+    // Rule 4, amendment of 2026-12-01 (unplaced values): an unplaced value does not fail.
+
+    [Fact]
+    public void ANetAmountTwoLinesBelowItsDescriptionIsUnplacedAndTheRulePasses()
+    {
+        var result = Check(UnplacedInvoice.Invoice(), UnplacedInvoice.Source);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Null(result.Field);
+        Assert.Empty(result.Fields);
+        Assert.Equal([UnplacedInvoice.NetAmountPath], result.Unplaced);
+        Assert.Equal(
+            "2 values checked; every quote found in the document and matching its value; "
+            + "unplaced: LineItems[1].NetAmount (quote not on the line of item 1).",
+            result.Reason);
+    }
+
+    [Fact]
+    public void AnotherOffenceFailsAndListsTheUnplacedPathAfterTheFailingOnes()
+    {
+        // GrossTotal comes after the line items in walk order; its failure is still listed first.
+        var invoice = UnplacedInvoice.Invoice() with { GrossTotal = Num(3.00m, "Gross total 3,00") };
+
+        var result = Check(invoice, UnplacedInvoice.Source);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("GrossTotal", result.Field);
+        Assert.Equal(["GrossTotal"], result.Fields);
+        Assert.Equal([UnplacedInvoice.NetAmountPath], result.Unplaced);
+        Assert.Equal(
+            "GrossTotal: quote not found in document; unplaced: LineItems[1].NetAmount (quote not on the line of item 1)",
+            result.Reason);
+    }
+
+    [Fact]
+    public void AResultWithoutUnplacedPathsKeepsTheSharedEmptyDefault()
+    {
+        var passing = Gross(120.00m, "Total EUR 120,00", "Total EUR 120,00");
+        var failing = Gross(120.00m, "Total EUR 120,00", "Total EUR 100,00");
+
+        Assert.Empty(passing.Unplaced);
+        Assert.Empty(failing.Unplaced);
+        Assert.Same(new RuleResult("x", RuleStatus.Pass, "y").Unplaced, passing.Unplaced);
+        Assert.Same(new RuleResult("x", RuleStatus.Pass, "y").Unplaced, failing.Unplaced);
+        Assert.Equal(new RuleResult(RuleIds.SourceQuote, RuleStatus.Pass, passing.Reason), passing);
     }
 
     // Order and one reason per value.

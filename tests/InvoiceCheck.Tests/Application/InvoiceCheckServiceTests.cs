@@ -237,10 +237,16 @@ public class InvoiceCheckServiceTests
 
         var report = await Check(answer);
 
+        // Source-quote reports the quantity as unplaced, no longer as failed (ADR 0014, amendment
+        // of 2026-12-01, unplaced values); line-item-amount still fails item 1 (1 x 50.00 is not
+        // 100.00), so the report stays not valid.
         Assert.Equal(ReportStatus.NotValid, report.Status);
+        Assert.Equal(["LineItems[1].Quantity"], ResultOf(report, RuleIds.SourceQuote).Unplaced);
+        Assert.Equal(RuleStatus.Fail, ResultOf(report, RuleIds.LineItemAmount).Status);
+        Assert.Equal(["LineItems[1].NetAmount"], ResultOf(report, RuleIds.LineItemAmount).Fields);
         var verdict = VerdictOf(report, "LineItems[1].Quantity");
-        Assert.Equal(ValueStatus.Fail, verdict.Status);
-        Assert.Contains(verdict.Reasons, r => r.Contains("LineItems[1].Quantity: quote not on the line of item 1", StringComparison.Ordinal));
+        Assert.Equal(ValueStatus.Unplaced, verdict.Status);
+        Assert.Equal(["source-quote: quote not on the line of item 1"], verdict.Reasons);
     }
 
     [Fact]
@@ -477,6 +483,61 @@ public class InvoiceCheckServiceTests
 
         var report = CheckReport.Checked(invoice, "Invoice A-1", [new RuleResult(RuleIds.SourceQuote, RuleStatus.NotApplicable, "no extracted values")]);
 
+        Assert.Equal(ValueStatus.Unchecked, VerdictOf(report, "Number").Status);
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+    }
+
+    // ---- unplaced values (ADR 0011, amendment of 2026-12-01) ------------------------------------
+
+    [Fact]
+    public void AnUnplacedValueIsUnplacedWithOneReasonAndTheReportIsValid()
+    {
+        var invoice = UnplacedInvoice.Invoice();
+        var sourceQuote = new SourceQuoteRule().Check(invoice, UnplacedInvoice.Source);
+
+        var report = CheckReport.Checked(invoice, UnplacedInvoice.Source, [sourceQuote]);
+
+        var verdict = VerdictOf(report, UnplacedInvoice.NetAmountPath);
+        Assert.Equal(ValueStatus.Unplaced, verdict.Status);
+        Assert.Equal([UnplacedInvoice.NetAmountReason], verdict.Reasons);
+        Assert.Equal(ValueStatus.Pass, VerdictOf(report, "LineItems[1].Description").Status);
+        Assert.Equal(ReportStatus.Valid, report.Status);
+    }
+
+    [Fact]
+    public void AnUnplacedValueThatAnotherRuleFailsIsFail()
+    {
+        var invoice = UnplacedInvoice.Invoice();
+        RuleResult[] results =
+        [
+            new SourceQuoteRule().Check(invoice, UnplacedInvoice.Source),
+            RuleResult.ForFields("line-item-amount", RuleStatus.Fail, "line amount wrong", [UnplacedInvoice.NetAmountPath]),
+        ];
+
+        var report = CheckReport.Checked(invoice, UnplacedInvoice.Source, results);
+
+        Assert.Equal([UnplacedInvoice.NetAmountPath], ResultOf(report, RuleIds.SourceQuote).Unplaced);
+        var verdict = VerdictOf(report, UnplacedInvoice.NetAmountPath);
+        Assert.Equal(ValueStatus.Fail, verdict.Status);
+        Assert.Equal(["line amount wrong"], verdict.Reasons);
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+    }
+
+    [Fact]
+    public void AnUncheckedValueBesideAnUnplacedValueKeepsTheReportNotValid()
+    {
+        // Hand-made: the Unplaced step reads only the Unplaced list, not the source-quote status,
+        // so a NotApplicable result leaves Number unchecked and still places the net amount.
+        var invoice = UnplacedInvoice.Invoice() with { Number = new Extracted<string?>("A-1", "Invoice A-1") };
+        RuleResult[] results =
+        [
+            new RuleResult(RuleIds.SourceQuote, RuleStatus.NotApplicable, "hand-made") { Unplaced = [UnplacedInvoice.NetAmountPath] },
+        ];
+
+        var report = CheckReport.Checked(invoice, UnplacedInvoice.Source, results);
+
+        Assert.Equal(ValueStatus.Unplaced, VerdictOf(report, UnplacedInvoice.NetAmountPath).Status);
+        Assert.Equal([UnplacedInvoice.NetAmountReason], VerdictOf(report, UnplacedInvoice.NetAmountPath).Reasons);
         Assert.Equal(ValueStatus.Unchecked, VerdictOf(report, "Number").Status);
         Assert.Equal(ReportStatus.NotValid, report.Status);
     }

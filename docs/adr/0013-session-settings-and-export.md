@@ -78,3 +78,9 @@ Alternatives: `;` as separator with the culture's decimal comma (ties the file t
 - The JSON download is byte-identical to the report's definition of equality (ADR 0011), so two downloads of the same check can be compared with `cmp`.
 - The CSV opens in spreadsheet tools with the right encoding and columns in any locale; a text cell that looks like a formula shows a leading `'`.
 - New styling (form fields, field errors, success message, button rows) is in `wwwroot/css/app.css` with tokens only (ADR 0010).
+
+## Amendment of 2026-12-01: unplaced values in the downloads (#49)
+
+**Decision.** The JSON download writes a value with status `Unplaced` as `"status":"Unplaced"` and gives every rule result a new array `"unplaced"` after `"fields"`, empty when the rule reports no unplaced path (ADR 0003 and ADR 0011, amendments of 2026-12-01). The CSV `status` column shows the label `Line not confirmed` from `StatusPresentation`; the `reason` column holds `source-quote: quote not on the line of item <i>`.
+
+**Consequences.** A JSON consumer that reads rule results by property order sees one more property; JSON downloads of the same check stay byte-identical to each other.

@@ -77,3 +77,13 @@ Extraction and every validation rule need one shared shape for an invoice and on
 
 **Consequences.** Every recorded model answer needs the new key in each line item (`null` when no unit is printed). The shared sample invoice prints `h` and `pcs` on its lines.
 
+
+## Amendment of 2026-12-01: unplaced paths in a rule result (#49)
+
+**Context.** The source-quote rule needs to report values it found and matched but could not place on their item's line (ADR 0014, amendment of 2026-12-01, unplaced values). Such a value has not failed, so it must not be in `Field` / `Fields`, which name failing paths.
+
+**Decision.** `RuleResult` gets an init property `IReadOnlyList<string> Unplaced`: the paths the rule reports as unplaced, in the rule's order. Its default is the same shared empty list as `Fields`, so results that leave it unset still compare equal as records. `Unplaced` and `Fields` never share a path. `ForFields` does not set it; a rule sets it with `init` (or `with`) on the result. Only `source-quote` sets it.
+
+**Alternatives.** A separate status per path inside `Fields` (changes the meaning of `Fields` for every consumer). An extra `RuleStatus` such as `Warn` (one result covers many values; most of them passed, and a rule-level status cannot say which). Rejected.
+
+**Consequences.** `CheckReport` reads `Unplaced` for its verdict step (ADR 0011, amendment of 2026-12-01) and the JSON export writes it (ADR 0013, amendment of 2026-12-01).

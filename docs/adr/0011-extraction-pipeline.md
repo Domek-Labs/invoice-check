@@ -107,3 +107,17 @@ The report contains no timestamps, random ids or machine data. Equality is byte-
 - An endpoint that does not honour strict structured output yields `Unreadable` reports rather than partially trusted invoices.
 - #11 can render `Values` and `Results` directly and must turn the propagated exceptions into messages; #12 can export `CheckReportJson`; #14 compares serialisations.
 - Changing a domain record changes the schema snapshot; the snapshot test fails until the fixture is updated on purpose.
+
+## Amendment of 2026-12-01: `Unplaced` values (#49)
+
+**Context.** The source-quote rule reports values whose quote was found and matches but is not on the line of their item in `RuleResult.Unplaced` (ADR 0003 and ADR 0014, amendments of 2026-12-01). The report needs a value status for them.
+
+**Decision.**
+- `ValueStatus` gets `Unplaced`.
+- The per-value status gets a new step between `Fail` and `Unchecked`; the order is now `Missing`, `Fail`, **`Unplaced`**, `Unchecked`, `Pass`. `Unplaced` applies when the `source-quote` result lists the path in `Unplaced`; `Reasons` is exactly one entry, `source-quote: quote not on the line of item <i>`. The step reads only the `Unplaced` list, not the result's status, and it is not guarded by the confirmation test of the `Unchecked` step. A value another rule fails stays `Fail` (step 2 wins).
+- **Report status:** `Unplaced` values do not make a report `NotValid`. `Valid` now means: no rule failed, every present value is `Pass` or `Unplaced`, none is `Unchecked`. A `source-quote` result that fails for other paths still makes the report `NotValid` as before.
+- The JSON form writes `"status":"Unplaced"` for such a value, and every rule result gets an `"unplaced"` array after `"fields"` (ADR 0013, amendment of 2026-12-01).
+
+**Why a `Valid` report with `Unplaced` values keeps the hard gate:** see ADR 0014, amendment of 2026-12-01 (unplaced values). The value passed the quote-found and derivation checks and the arithmetic rules; its placement is shown as unconfirmed, never as `Pass`.
+
+**Consequences.** The live repeatability summary counts `Unplaced (Line not confirmed)` after `Unchecked`.

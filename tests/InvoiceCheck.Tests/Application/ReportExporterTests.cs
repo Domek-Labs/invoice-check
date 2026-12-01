@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using InvoiceCheck.Application;
 using InvoiceCheck.Domain;
 using InvoiceCheck.Pages;
+using InvoiceCheck.Tests.Fixtures;
 using InvoiceCheck.Validation;
 using InvoiceCheck.Validation.Rules;
 using InvoiceCheck.Web;
@@ -236,6 +237,34 @@ public class ReportExporterTests
         Assert.Equal("%", value["value"]!.GetValue<string>());
         Assert.Equal("2 % 25 12,00 3,00", value["sourceQuote"]!.GetValue<string>());
         Assert.Equal("Pass", value["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void AnUnplacedValueIsExportedWithItsStatusAndTheRuleResultsUnplacedArray()
+    {
+        var invoice = UnplacedInvoice.Invoice();
+        var report = CheckReport.Checked(invoice, UnplacedInvoice.Source, [new SourceQuoteRule().Check(invoice, UnplacedInvoice.Source)]);
+
+        var lines = Lines(ReportExporter.Csv(report));
+        var json = JsonNode.Parse(ReportExporter.JsonBytes(report))!;
+
+        Assert.Equal(
+            "Line items,LineItems[1].NetAmount,3.00,\"'= 3,00\",Line not confirmed,source-quote: quote not on the line of item 1",
+            Row(lines, UnplacedInvoice.NetAmountPath));
+        var value = Assert.Single(json["values"]!.AsArray(), v => v!["path"]!.GetValue<string>() == UnplacedInvoice.NetAmountPath)!;
+        Assert.Equal("Unplaced", value["status"]!.GetValue<string>());
+        var result = Assert.Single(json["results"]!.AsArray())!.AsObject();
+        Assert.Equal(["ruleId", "status", "reason", "field", "fields", "unplaced"], result.Select(p => p.Key));
+        Assert.Equal([UnplacedInvoice.NetAmountPath], result["unplaced"]!.AsArray().Select(p => p!.GetValue<string>()));
+    }
+
+    [Fact]
+    public void EveryRuleResultCarriesAnEmptyUnplacedArrayWhenNothingIsUnplaced()
+    {
+        var json = JsonNode.Parse(ReportExporter.JsonBytes(Report()))!;
+
+        Assert.All(json["results"]!.AsArray(), r => Assert.Empty(r!["unplaced"]!.AsArray()));
+        Assert.Contains("\"fields\":[],\"unplaced\":[]}", CheckReportJson.Serialize(Report()), StringComparison.Ordinal);
     }
 
     [Fact]

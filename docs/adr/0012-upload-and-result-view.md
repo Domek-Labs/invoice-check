@@ -71,3 +71,11 @@ The configuration message names the key (`Model:BaseUrl is not set`) and never a
 - A result link stops working after 20 further uploads or a restart; the 404 page says so and points back to the upload.
 - A file of up to 10 MB is held in memory twice during a check (the upload buffer and the reader's copy). That is acceptable for one user on one machine.
 - The pages that read reports later (#12) read `ReportStore`; a status shown anywhere goes through `StatusPresentation`.
+
+## Amendment of 2026-12-01: `Line not confirmed` (#49)
+
+**Decision.** `StatusPresentation` maps `ValueStatus.Unplaced` (ADR 0011, amendment of 2026-12-01) to the label `Line not confirmed` and the existing class `status-unchecked`; no new CSS class or colour. The start-page legend gets one entry: `Line not confirmed` — "The quote was found and matches, but it is not printed on the line of its item. Check that the number belongs to this item."
+
+**Why the unchecked class.** The value is not positively placed, so it must not use `status-pass` (only a positive verdict does); it is not a failure either. `status-unchecked` already means "look at this yourself", and the label says what exactly.
+
+**Consequences.** The status test enumerates five value statuses; the legend test covers the new entry.

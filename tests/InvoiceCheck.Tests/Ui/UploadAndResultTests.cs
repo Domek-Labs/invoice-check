@@ -374,7 +374,7 @@ public partial class UploadAndResultTests
             .Concat(Enum.GetValues<ReportStatus>().Select(StatusPresentation.For))
             .ToList();
 
-        Assert.Equal(4 + 3 + 3, displays.Count);
+        Assert.Equal(5 + 3 + 3, displays.Count);
         Assert.All(displays, d =>
         {
             Assert.False(string.IsNullOrWhiteSpace(d.Label));
@@ -382,6 +382,7 @@ public partial class UploadAndResultTests
         });
         Assert.Equal(new StatusDisplay("Not checked", "status-unchecked"), StatusPresentation.For(ValueStatus.Unchecked));
         Assert.Equal(new StatusDisplay("Missing", "status-missing"), StatusPresentation.For(ValueStatus.Missing));
+        Assert.Equal(new StatusDisplay("Line not confirmed", "status-unchecked"), StatusPresentation.For(ValueStatus.Unplaced));
         Assert.Equal(new StatusDisplay("Not applicable", "status-na"), StatusPresentation.For(RuleStatus.NotApplicable));
         Assert.Equal(new StatusDisplay("Unreadable", "status-unchecked"), StatusPresentation.For(ReportStatus.Unreadable));
     }
@@ -426,6 +427,20 @@ public partial class UploadAndResultTests
             var display = StatusPresentation.For(status);
             Assert.Contains($"<span class=\"status {display.CssClass}\">{display.Label}</span>", html);
         }
+    }
+
+    [Fact]
+    public async Task TheStartPageLegendExplainsLineNotConfirmed()
+    {
+        using var app = App(new FakeModelClient());
+        using var client = Client(app);
+
+        var html = await client.GetStringAsync("/");
+
+        Assert.Contains(
+            "<span class=\"status status-unchecked\">Line not confirmed</span> The quote was found and matches, "
+            + "but it is not printed on the line of its item. Check that the number belongs to this item.",
+            html);
     }
 
     [Fact]

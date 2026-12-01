@@ -74,7 +74,8 @@ public static class ReportComparison
 
     /// <summary>
     /// One line per run: the report status and the number of values per value status. The enum
-    /// name is printed, with the UI label where it differs: <c>Unchecked (Not checked)</c>.
+    /// name is printed, with the UI label where it differs: <c>Unchecked (Not checked)</c>,
+    /// <c>Unplaced (Line not confirmed)</c>; statuses in enum order, so <c>Unplaced</c> comes last.
     /// </summary>
     public static string Summary(int run, CheckReport report)
     {

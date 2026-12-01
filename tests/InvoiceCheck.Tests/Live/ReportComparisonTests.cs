@@ -105,7 +105,7 @@ public class ReportComparisonTests
         var report = await service.CheckAsync(pdf);
 
         Assert.Equal(
-            $"Run 1: status Valid; values: Pass {SampleInvoice.Paths.Count - 1}, Fail 0, Missing 1, Unchecked (Not checked) 0",
+            $"Run 1: status Valid; values: Pass {SampleInvoice.Paths.Count - 1}, Fail 0, Missing 1, Unchecked (Not checked) 0, Unplaced (Line not confirmed) 0",
             ReportComparison.Summary(1, report));
     }
 

@@ -10,7 +10,7 @@ Status: in development.
 
 You start one program on your own computer. A browser tab opens on a local page where you upload a PDF invoice. The program reads the invoice's text, asks a language model of your choice for the fields — supplier, recipient, number, date, line items, tax lines, totals — and then checks every value the model returned with ordinary code: does the value really appear in the invoice, do the numbers add up, are the VAT IDs and IBANs well-formed, are the fields the Austrian VAT Act requires present?
 
-The result page shows each value with the passage it was taken from and one of four verdicts: **Pass**, **Fail**, **Not checked** or **Missing**. The whole report can be downloaded as JSON or CSV.
+The result page shows each value with the passage it was taken from and one of five verdicts: **Pass**, **Fail**, **Line not confirmed**, **Not checked** or **Missing**. The whole report can be downloaded as JSON or CSV.
 
 The model can be any OpenAI-compatible chat completions endpoint — on your own hardware or a cloud API. Nothing leaves your machine except the request to the endpoint you configure; if that endpoint runs locally, nothing leaves your machine at all.
 
@@ -54,13 +54,14 @@ The result is a `CheckReport`:
 - **Status** `Valid`, `NotValid` or `Unreadable`.
   - `Unreadable` means nothing was checked; `UnreadableReason` names the first problem as a JSON path and what was expected (`$.issueDate.value: expected a date as yyyy-MM-dd or null`), without any model content.
   - `NotValid` means a rule failed, or a value failed or could not be checked.
-  - `Valid` needs both: no failed rule, and every present value positively checked.
+  - `Valid` needs both: no failed rule, and every present value `Pass` or `Unplaced` (none `Unchecked`). An `Unplaced` value passed the quote and arithmetic checks; only its line was not confirmed, and the page says so. Decision: [ADR 0011, amendment of 2026-12-01](docs/adr/0011-extraction-pipeline.md).
 - **Results**: one per rule, ordered by rule id.
 - **Values**: one verdict per field path (`Supplier.Name`, `LineItems[1].NetAmount`, …) with the value, its quote, a status and the reasons. The status is decided in this order, and the first match wins:
   1. `Missing` — no value, or text that is empty or whitespace-only;
   2. `Fail` — a failed rule names the path;
-  3. `Unchecked` — the `source-quote` rule did not run to a verdict (it threw or is absent), so no rule could confirm the value and the report is `NotValid`. The page and the CSV call this status **`Not checked`**; in the JSON and in the `ValueStatus` enum it is `Unchecked`;
-  4. `Pass` — the quote was found in the text, the value follows from it, and no rule failed it.
+  3. `Unplaced` — the `source-quote` result lists the path in `Unplaced` (check 7 below: the quote was found and matches, but is not on the line of its item); the one reason is `source-quote: quote not on the line of item <i>`. This step reads only the `Unplaced` list, whatever the result's status. It does not make the report `NotValid`. The page and the CSV call this status **`Line not confirmed`**; in the JSON and in the `ValueStatus` enum it is `Unplaced`;
+  4. `Unchecked` — the `source-quote` rule did not run to a verdict (it threw or is absent), so no rule could confirm the value and the report is `NotValid`. The page and the CSV call this status **`Not checked`**; in the JSON and in the `ValueStatus` enum it is `Unchecked`;
+  5. `Pass` — the quote was found in the text, the value follows from it, and no rule failed it.
 
 Money is shown with at least two decimals, quantities and rates as extracted, never rounded. The report contains no timestamps, random ids or machine data: the same PDF with the same model answer gives byte-identical `CheckReportJson.Serialize` output, and that byte equality is how two reports are compared.
 
@@ -71,6 +72,7 @@ Money is shown with at least two decimals, quantities and rates as extracted, ne
 - `src/InvoiceCheck/Validation/` holds the rule contract: a rule implements `IValidationRule` (`Id`, `Description`, `Check(Invoice, string sourceText)`) and returns a `RuleResult` (`Pass`, `Fail` or `NotApplicable` with an English reason). Rules hold no state and read no configuration. `RuleSet` runs every rule once and returns the results ordered by rule id; duplicate ids are rejected.
 - A rule that throws becomes a `Fail` with the fixed reason `The rule could not be completed (internal error).` — the result page and the export never show the exception type or message; the exception is logged at `Error` with the rule id. Decision: [ADR 0015](docs/adr/0015-rule-error-reason.md).
 - A result names the field it is about in `Field`, and every field it concerns in `Fields` (empty by default; when not empty, `Fields[0]` equals `Field`). Rules that can name several fields — `line-item-amount`, `tax-per-rate`, `vat-id`, `iban`, `mandatory-fields`, `source-quote` — list every offending path in `Fields` on `Fail`; the single-field rules `net-total`, `tax-total` and `gross-total` set only `Field`, so a consumer falls back to `Field` when `Fields` is empty.
+- A result may also list paths in `Unplaced` (empty by default): values the rule found and matched but could not place on their item's line. They do not fail and never appear in `Fields`; only `source-quote` sets it. Decision: [ADR 0003, amendment of 2026-12-01 (unplaced)](docs/adr/0003-invoice-model-and-rule-contract.md).
 
 Decisions: [ADR 0003](docs/adr/0003-invoice-model-and-rule-contract.md); `Fields`: [ADR 0007](docs/adr/0007-model-proposes-code-decides.md).
 
@@ -155,7 +157,7 @@ A quote must also support exactly its own field. A value that passes the three c
 5. no occurrence of the quote lies within 3 lines of the invoice text (lines end at `\r\n`, `\n`, `\r` or a page break `\f`; blank lines count) → `quote spans more than 3 lines`;
    - **5a.** for an address (`Supplier.Address`, `Recipient.Address`) only: a part of the value has no occurrence within the 3 lines starting at the first line of the quote → `address part <n> not found near its quote` (see below);
 6. two party values of the same kind — the names, the addresses, the VAT IDs or the IBANs of supplier and recipient — have no pair of non-overlapping occurrences, so one printing confirms both → `quote shared with <other path>` for each; this applies only when the other value passed checks 1–3 and has an occurrence within 3 lines; the same text printed twice is fine; an address that failed check 5a still counts as the other value;
-7. a line item's quantity, unit price or net amount has no occurrence on a line of that item's description → `quote not on the line of item <i>`; this applies only when the description itself passed checks 1–5. A description printed on its own line above its numbers is accepted: an occurrence lying on the line directly after the last line of the description also counts, unless that line holds another extracted item's description (one that passed checks 1–3, with an occurrence within 3 lines). One line only — numbers two lines down (a blank line counts) still fail. The unit is not part of this check. Decision: [ADR 0014, amendment of 2026-12-01 (description above its numbers)](docs/adr/0014-quote-scope.md).
+7. a line item's quantity, unit price or net amount has no occurrence on a line of that item's description → `quote not on the line of item <i>`; this applies only when the description itself passed checks 1–5. A description printed on its own line above its numbers is accepted: an occurrence lying on the line directly after the last line of the description also counts, unless that line holds another extracted item's description (one that passed checks 1–3, with an occurrence within 3 lines). One line only — numbers two lines down (a blank line counts) are not on the item's line. The unit is not part of this check. Check 7 does not fail: such a value is reported as **unplaced** (`Unplaced` in the result, `Line not confirmed` on the page), because its quote was found and matches and the arithmetic rules still check the number; only its position is unconfirmed. A value that another rule fails stays `Fail`. Decisions: [ADR 0014, amendment of 2026-12-01 (description above its numbers)](docs/adr/0014-quote-scope.md), [ADR 0014, amendment of 2026-12-01 (unplaced values)](docs/adr/0014-quote-scope.md).
 
 **Address parts.** Supplier and recipient are often printed side by side, and the PDF text then joins the two columns line by line, so no single passage holds a whole address. An address value is therefore split into parts at line breaks and `,` (each part trimmed, empty parts dropped). For check 3 the quote must contain the first part; check 5a then asks every further part to occur within the 3 lines that start at the first line of an occurrence of the quote (one within 3 lines; a part may itself span lines there). One such occurrence holding all parts is enough. Otherwise `<n>` is the 1-based position of the first failing part for the first such occurrence in the text. The reason names the position, never the part's text. A value with one part is checked as before; a printed separator other than `,` (`1 Sample Street • 1010 Sampletown`) passes because the parts are searched on their own.
 
@@ -168,7 +170,7 @@ Checks 5a, 6 and 7 use only occurrences within 3 lines. Check 7 asks only for on
 - **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches; an address (`Supplier.Address`, `Recipient.Address`) is matched part by part instead (see Address parts above).
 - **Currency:** see [Currencies](#currencies) below; any currency not in its tables must appear literally.
 
-One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted.
+One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted. Unplaced paths (check 7) go into `Unplaced` in walk order and are appended to the reason as `unplaced: <path> (quote not on the line of item <i>)`, after the failing paths of a `Fail` (`GrossTotal: quote not found in document; unplaced: LineItems[1].NetAmount (quote not on the line of item 1)`) or after the sentence of a `Pass` (`2 values checked; every quote found in the document and matching its value; unplaced: LineItems[1].NetAmount (quote not on the line of item 1).`).
 
 These checks are textual and cannot bind a value to its field with certainty; see [Limits](#limits) for what still passes.
 
@@ -261,6 +263,7 @@ On the start page, choose **one PDF of at most 10 MB** and press **Check invoice
   |---|---|
   | `Pass` | The value was checked against the invoice text and holds. |
   | `Fail` | A rule checked the value and it does not hold; the reasons column says why. |
+  | `Line not confirmed` | The quote was found and matches, but it is not printed on the line of its item. Check that the number belongs to this item. |
   | `Not checked` | No rule could confirm the value: the source-quote check did not run to a verdict. Treat it as unverified. |
   | `Missing` | The invoice states no value for this field. |
   | `Not applicable` | A rule could not be applied to this invoice. |
@@ -274,8 +277,8 @@ Decision: [ADR 0012](docs/adr/0012-upload-and-result-view.md).
 
 The result page offers **Download JSON** and **Download CSV** (`/Result/<id>?handler=Json` / `?handler=Csv`, file names `invoice-check-<id>.json` / `.csv`; an unknown id gives HTTP 404).
 
-- **JSON**: the full report exactly as `CheckReportJson.Serialize` writes it, UTF-8 without BOM, `application/json`. The same check gives the same bytes.
-- **CSV**: one row per value with the columns `section,field,value,source quote,status,reason`; RFC 4180 with `,` as separator, CRLF line ends, UTF-8 with BOM so spreadsheet tools detect the encoding. Values appear exactly as in the report, with a dot as decimal mark in every locale (`1234.56`); a missing value is an empty cell; status is `Pass`, `Fail`, `Not checked` or `Missing`; several reasons are joined with ` | `. A field containing `,`, `"` or a line break is quoted. A cell starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'` so it is not run as a formula — except a plain number such as `-12.50`, which stays a number. An unreadable report gives the header row only.
+- **JSON**: the full report exactly as `CheckReportJson.Serialize` writes it, UTF-8 without BOM, `application/json`. The same check gives the same bytes. A value's `status` is the enum name (`Pass`, `Fail`, `Missing`, `Unchecked`, `Unplaced`); every rule result carries an `unplaced` array after `fields`, empty when nothing is unplaced.
+- **CSV**: one row per value with the columns `section,field,value,source quote,status,reason`; RFC 4180 with `,` as separator, CRLF line ends, UTF-8 with BOM so spreadsheet tools detect the encoding. Values appear exactly as in the report, with a dot as decimal mark in every locale (`1234.56`); a missing value is an empty cell; status is `Pass`, `Fail`, `Line not confirmed`, `Not checked` or `Missing`; several reasons are joined with ` | `. A field containing `,`, `"` or a line break is quoted. A cell starting with `=`, `+`, `-`, `@`, tab or carriage return gets a leading `'` so it is not run as a formula — except a plain number such as `-12.50`, which stays a number. An unreadable report gives the header row only.
 
 Neither download contains the API key.
 
@@ -357,7 +360,7 @@ INVOICECHECK_LIVE=1 dotnet test --nologo --filter Category=Live --logger "consol
 ```
 
 - It checks the synthetic sample invoice (`SampleInvoice.Pdf()`) ten times through the real pipeline and asserts that the ten serialised reports are **byte-identical**. On a difference it names the first differing run and the first differing JSON path (`Run 4 differs from run 1 at $.values[12].sourceQuote.`), never the model's answer.
-- For every run it prints the report status and the count per value status (`Run 1: status Valid; values: Pass 27, Fail 0, Missing 1, Unchecked (Not checked) 0`), so a stable but poor result is visible too. The command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
+- For every run it prints the report status and the count per value status (`Run 1: status Valid; values: Pass 27, Fail 0, Missing 1, Unchecked (Not checked) 0, Unplaced (Line not confirmed) 0`), so a stable but poor result is visible too. The command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
 - The endpoint comes from the `INVOICECHECK_MODEL__*` environment variables only; `appsettings.json` is not read. With `INVOICECHECK_LIVE=1` but no base URL or model, the test fails with the message naming the missing key (`Model:BaseUrl is not set`).
 - Without `INVOICECHECK_LIVE` set to exactly `1`, the test is skipped: `dotnet test --nologo` and `scripts/run-tests.sh` report it as skipped and make no network call. It never runs in CI.
 
@@ -382,6 +385,7 @@ invoice-check is a careful second pair of eyes, not a guarantee.
   - two printings of the same text count as separate, so an IBAN printed twice may confirm both parties;
   - an address part that also occurs in the other party's column within 3 lines of the quote, when the two addresses are printed side by side (the columns cannot be told apart);
   - a value from another line item, through a 2- or 3-line quote that spans its own line and the other item's line, a short number that matches inside another number on its own line (`1` in `100,00`), or a description quote that occurs on several item lines;
+  - a line item's number quoted off its item's line (check 7): it is shown as `Line not confirmed`, never as `Pass`, and a report with such values can still be `Valid`. Its quote and the arithmetic rules confirm it, not its position: on an invoice with several items, a number that equals a number of another item may belong to that item without any rule noticing; the status makes every such case visible;
   - a value from the line directly below its item's description when the item printed there was not extracted, or its description failed checks 1–3 or has no occurrence within 3 lines (that line then counts as the item's numbers line); with that item left out, `net-total` still fails, because the sum of the extracted lines lacks its net amount — unless the net total or a line's net amount is missing (the rule is then not applicable) or the left-out item's net amount is zero;
   - a party value of one kind when the other party's value of that kind is missing, or failed checks 1–3, or has no occurrence within 3 lines (check 6 needs a partner that passed checks 1–3 and has such an occurrence);
   - a misassigned party value whose partner is cut short and also occurs elsewhere, so a non-overlapping pair exists.

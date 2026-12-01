@@ -14,7 +14,8 @@ namespace InvoiceCheck.Application;
 /// <see cref="CheckReport.Values"/> entry in report order; RFC 4180 (separator <c>,</c>, CRLF after
 /// every record, a field containing <c>,</c>, <c>"</c>, CR or LF quoted with <c>"</c> doubled),
 /// UTF-8 with BOM. <c>section</c> is <see cref="ResultModel.SectionTitle"/>, <c>status</c> the label
-/// from <see cref="StatusPresentation"/>, <c>reason</c> the reasons joined with <c> | </c>; a
+/// from <see cref="StatusPresentation"/> (e.g. <c>Line not confirmed</c> for an
+/// <c>Unplaced</c> value), <c>reason</c> the reasons joined with <c> | </c>; a
 /// <c>null</c> value or quote is an empty cell. Values are written as the report formats them
 /// (invariant culture); the current culture is never used. A cell starting with <c>=</c>,
 /// <c>+</c>, <c>-</c>, <c>@</c>, tab or CR gets a leading <c>'</c> so spreadsheet tools do not run
@@ -22,7 +23,7 @@ namespace InvoiceCheck.Application;
 /// <c>-12.50</c> stays a number. An unreadable report has the header only.</item>
 /// </list>
 /// The API key is not part of a report, so it can never appear in a download.
-/// Decision: docs/adr/0013-session-settings-and-export.md
+/// Decision: docs/adr/0013-session-settings-and-export.md (amendment of 2026-12-01: unplaced values)
 /// </summary>
 public static class ReportExporter
 {
