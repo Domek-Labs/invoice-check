@@ -127,7 +127,7 @@ Decision: [ADR 0005](docs/adr/0005-identifier-rules.md).
 
 - **Full invoice** (gross total above EUR 400.00, or gross total missing): supplier and recipient name and address, supplier VAT ID, issue date, invoice number, quantity and description of every line, and net amount, tax rate and tax amount of every tax line. Above EUR 10,000.00 the recipient VAT ID is required too.
 - **Small invoice** (gross total up to EUR 400.00 inclusive): supplier name and address, issue date, quantity and description of every line, a tax rate (on any tax line or line item), and the gross total.
-- A currency other than `EUR` or `€` makes the rule not applicable (the thresholds are in EUR); a missing currency is treated as EUR and the reason says so. A missing gross total is checked as a full invoice without the recipient VAT ID, and the reason says so.
+- A currency other than `EUR`, `€`, `Euro` or `Euros` (any case, see [Currencies](#currencies)) makes the rule not applicable (the thresholds are in EUR); a missing currency is treated as EUR and the reason says so. A missing gross total is checked as a full invoice without the recipient VAT ID, and the reason says so.
 
 The rule returns one result: `Fail` lists every missing field path in a fixed order (`full invoice (gross total 1200.00): missing: Supplier.VatId, LineItems[2].Quantity.`) and names the first in `Field`; `Pass` names the invoice type that was checked.
 
@@ -157,13 +157,26 @@ Checks 6 and 7 use only occurrences within 3 lines. Check 7 asks only for one sh
 - **Numbers:** every number in the quote is a candidate. German and English formats are both read (`1.234,56`, `1,234.56`, `1 234,56`); a single separator followed by exactly three digits (`1,234`) is read both ways. Currency symbols, codes and `%` around a number are ignored. The current culture is never used.
 - **Dates:** `d.M.yyyy`, `yyyy-MM-dd` and `d/M/yyyy`.
 - **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches.
-- **Currency:** a fixed table maps `€`, `$`, `£` and `Fr.` to `EUR`, `USD`, `GBP` and `CHF`, so the value `EUR` matches the quote `€ 120,00`; any other currency must appear literally.
+- **Currency:** see [Currencies](#currencies) below; any currency not in its tables must appear literally.
 
 One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted.
 
 These checks are textual and cannot bind a value to its field with certainty; see [Limits](#limits) for what still passes.
 
 Decisions: [ADR 0007](docs/adr/0007-model-proposes-code-decides.md), [ADR 0014](docs/adr/0014-quote-scope.md) (quote scope and the prompt wording).
+
+#### Currencies
+
+The currency value matches its quote when the quote contains the value literally, or when value and quote use any of these forms of the same currency:
+
+| Currency | Symbols and codes (exact) | Names (any case, whole words) |
+|---|---|---|
+| EUR | `€`, `EUR` | `Euro`, `Euros` |
+| USD | `$`, `USD` | `US-Dollar`, `US Dollar`, `US dollars` |
+| GBP | `£`, `GBP` | `Pound sterling`, `Pfund Sterling` |
+| CHF | `Fr.`, `CHF` | `Swiss franc`, `Swiss francs`, `Schweizer Franken` |
+
+So the value `EUR` matches `€ 120,00` and `Prices in euros`, and the value `Euro` matches `EUR 10,00`. A name counts only as a whole word: `Eurozone pricing` does not confirm EUR. A plain `Dollar`, `Pound` or `Franc` is not accepted, because each names more than one currency. The mandatory-fields rule treats `EUR`, `€`, `Euro` and `Euros` (any case) as EUR. Decision: [ADR 0007, amendment of 2026-12-01](docs/adr/0007-model-proposes-code-decides.md).
 
 ## Configuration
 

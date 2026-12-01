@@ -55,6 +55,8 @@ Unicode NFKC (resolves ligatures and compatibility spaces such as the non-breaki
 
   The value matches if the quote contains it literally, or if the value is one of the printed forms in the table and the quote contains any form of the same ISO code. So the value `EUR` with the quote `€ 120,00` matches, and so does `€` with `EUR 120,00`. Anything not in the table must match literally (`SEK` matches `SEK 120,00` but not `kr 120,00`). Codes are compared exactly (`eur` is not in the table). `$` stands for USD only; `Fr.` also occurs as an abbreviation in other contexts, which is acceptable because the quote must still occur in the document.
 
+  Currency **names** were added by the amendment of 2026-12-01 below.
+
 ### One result
 
 The rule returns exactly one `RuleResult` (ADR 0003):
@@ -74,6 +76,29 @@ The reason never contains a value or a quote, only field paths.
 - **Who fills it:** `source-quote`; `line-item-amount` and `tax-per-rate` (every failing line, via `PerLineCheck`); `vat-id` and `iban` (every failing party, via `IdentifierCheck.Combine`); `mandatory-fields` (every missing path, including the non-value paths `LineItems`, `TaxBreakdown` and `TaxRate`). Only `Fail` results fill it.
 - **Single-field rules** (`net-total`, `tax-total`, `gross-total`) set `Field` — on `Pass` and `NotApplicable` too — and leave `Fields` empty. A consumer that needs every field of a result reads `Fields` and **falls back to `Field` when `Fields` is empty**.
 - Existing callers are unaffected: the positional constructor is unchanged.
+
+### Amendment of 2026-12-01: currency names (amends ADR 0006 on `EUR`)
+
+Issue: #39. Invoices often state the currency as a word in a sentence (`Prices in euros`) rather than as a symbol or code. The model extracts `EUR` and quotes that sentence, which failed with `value does not match its quote` although the currency is correct.
+
+**Decision.** A second fixed table in `SourceQuoteRule` maps currency names to ISO codes:
+
+| Name | ISO code |
+|---|---|
+| `Euro`, `Euros` | EUR |
+| `US-Dollar`, `US Dollar`, `US dollars` | USD |
+| `Pound sterling`, `Pfund Sterling` | GBP |
+| `Swiss franc`, `Swiss francs`, `Schweizer Franken` | CHF |
+
+- A name matches the quote **case-insensitively and as a whole word**: not preceded or followed by a letter. So `Prices in euros` and `PRICES IN EUROS` contain `Euros`, while `Eurozone pricing` contains no name. Multi-word names are matched against the normalised quote (single spaces, typographic dashes as `-`); `US dollars` does not contain the name `US Dollar`, which is why `US dollars` is its own entry.
+- The value matches when the quote contains it literally (unchanged, ordinal), or when the value is a printed form (exact, as before) **or a name (any case)** and the quote contains any printed form or any name of the same ISO code. So `EUR` matches `Prices in euros`, and the value `Euro` matches `EUR 10,00`.
+- Symbols and codes keep their exact matching; only names are case-insensitive.
+- A plain `Dollar`, `Pound` or `Franc` is **not** a name in the table: each names more than one currency. `USD` with the quote `Amounts in Dollar` still fails.
+- **Amends ADR 0006, Decision step 1 (Currency):** `mandatory-fields` treats a currency value as EUR when it is `EUR` (any case), `€`, or one of the EUR names of this table (`Euro`, `Euros`, any case). The names come from the one table in `SourceQuoteRule` (`IsoOfCurrencyName`); there is no second list. A value such as `Eurozone` or `Swiss francs` stays `NotApplicable`.
+
+**Alternatives.** A general currency-name database or locale data: large, culture-dependent and out of scope for a small fixed table. Substring matching without word boundaries: `Eurozone` would confirm EUR. Adding `Dollar`, `Pound`, `Franc`: each would confirm one specific code from a word that names several.
+
+**Consequences.** The value check stays deterministic and culture-independent. A new name needs a code change and a test, like a new symbol.
 
 ## Alternatives
 
