@@ -479,3 +479,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Executables built by scripts/publish.sh (docs/adr/0017-single-file-packaging.md)
+/dist/

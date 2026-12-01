@@ -36,9 +36,28 @@ To stop the app, press **Quit** at the bottom of any page (the page then says th
 
 Decision: `docs/adr/0010-local-hosting-and-single-stylesheet.md`.
 
+## Single-file executables
+
+```bash
+scripts/publish.sh                # linux-x64 and win-x64
+scripts/publish.sh osx-arm64      # only on request; unsigned, not tested
+```
+
+`scripts/publish.sh [<rid>...]` builds a self-contained single-file executable per runtime identifier into `dist/<rid>/`: `dist/linux-x64/InvoiceCheck` and `dist/win-x64/InvoiceCheck.exe`. The target machine needs no .NET. Each folder holds exactly the executable and `appsettings.json`; the stylesheet is embedded. Copy the folder and start the executable (double click, or from a terminal). An unknown runtime identifier is rejected with exit 2; a failing publish stops the script with its exit code. `dist/` is git-ignored.
+
+The executable reads `appsettings.json` from its own folder, whatever the working directory is, and runs in the `Production` environment. Configure the model endpoint there or with the `INVOICECHECK_MODEL__*` variables (see "Model endpoint"). For a start without a browser, for example to check the build:
+
+```bash
+INVOICECHECK_NO_BROWSER=1 dist/linux-x64/InvoiceCheck
+```
+
+The Windows executable is cross-built on Linux and was not started on the build machine. No build is code-signed, so Windows SmartScreen and macOS Gatekeeper warn on the first start.
+
+Decision: `docs/adr/0017-single-file-packaging.md`.
+
 ## One stylesheet
 
-`src/InvoiceCheck/wwwroot/css/app.css` defines all styling, and every page depends on it: the shared layout (`Pages/Shared/_Layout.cshtml`) links it, and every page uses that layout. The file starts with the design tokens, custom properties for every colour, length, font size, radius and the status colours (pass, fail, not applicable, not checked, missing). They sit between `/* tokens:start */` and `/* tokens:end */`, once for the light scheme and once for the dark scheme (`prefers-color-scheme`). The rules below the tokens use only `var(--…)`. To change the look, change a token. Changing `--color-accent`, for example, changes the links, buttons, card border and focus ring on every page.
+`src/InvoiceCheck/wwwroot/css/app.css` defines all styling. It is embedded in the assembly and served from there as `/css/app.css`, so a change needs a rebuild to show up, also under `dotnet run`. Every page depends on it: the shared layout (`Pages/Shared/_Layout.cshtml`) links it, and every page uses that layout. The file starts with the design tokens, custom properties for every colour, length, font size, radius and the status colours (pass, fail, not applicable, not checked, missing). They sit between `/* tokens:start */` and `/* tokens:end */`, once for the light scheme and once for the dark scheme (`prefers-color-scheme`). The rules below the tokens use only `var(--…)`. To change the look, change a token. Changing `--color-accent`, for example, changes the links, buttons, card border and focus ring on every page.
 
 `scripts/check-styles.sh [<root>]` enforces this. It walks every file on disk under `src/` (skipping `bin/` and `obj/`) and fails on:
 
