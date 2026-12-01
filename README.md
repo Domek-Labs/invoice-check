@@ -151,7 +151,9 @@ Decision: [ADR 0006](docs/adr/0006-mandatory-fields-austrian-vat.md).
 2. the quote does not occur in the text → `quote not found in document`;
 3. the value cannot be derived from the quote → `value does not match its quote`.
 
-A quote must also support exactly its own field. A value that passes the three checks above then goes through these, and the first that fails gives its one reason:
+For a number, money or date value, check 4 (quote too long, below) runs right after check 2: a quote longer than 160 characters gets `quote too long` and the value is not read from it, so it never gets `value does not match its quote`. Text and identifier values keep the order 1–3, then 4. Decision: [ADR 0014, amendment of 2026-12-01 (length before match)](docs/adr/0014-quote-scope.md).
+
+A quote must also support exactly its own field. A value that passes the three checks above then goes through these (a number, money or date value meets check 4 earlier, see above), and the first that fails gives its one reason:
 
 4. the normalised quote is longer than 160 characters → `quote too long (<n> characters, at most 160)`;
 5. no occurrence of the quote lies within 3 lines of the invoice text (lines end at `\r\n`, `\n`, `\r` or a page break `\f`; blank lines count) → `quote spans more than 3 lines`;
@@ -165,7 +167,7 @@ Checks 5a, 6 and 7 use only occurrences within 3 lines. Check 7 asks only for on
 
 **How a quote is compared.** Text and quote are normalised alike by `TextNormalizer`: Unicode NFKC, whitespace runs (including line breaks and non-breaking spaces) become one space, dashes and the minus sign become `-`, typographic quotes become straight ones; case is kept. Nothing looser is accepted.
 
-- **Numbers:** every number in the quote is a candidate. German and English formats are both read (`1.234,56`, `1,234.56`, `1 234,56`); a single separator followed by exactly three digits (`1,234`) is read both ways. Currency symbols, codes and `%` around a number are ignored. The current culture is never used.
+- **Numbers:** every number in the quote is a candidate. German and English formats are both read (`1.234,56`, `1,234.56`, `1 234,56`); a single separator followed by exactly three digits (`1,234`) is read both ways. Space-separated parts such as `2 10,00` are also read joined, at most six parts at a time (`NumbersIn`, `MaxJoinedGroups`), which covers every amount below 10^18. Currency symbols, codes and `%` around a number are ignored. The current culture is never used.
 - **Dates:** `d.M.yyyy`, `yyyy-MM-dd` and `d/M/yyyy`.
 - **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches; an address (`Supplier.Address`, `Recipient.Address`) is matched part by part instead (see Address parts above).
 - **Currency:** see [Currencies](#currencies) below; any currency not in its tables must appear literally.
