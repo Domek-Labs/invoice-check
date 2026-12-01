@@ -1319,6 +1319,79 @@ public class SourceQuoteRuleTests
             Check(invoice, source).Reason);
     }
 
+    // Address parts in rule 3 (ADR 0014, amendment #61): two addresses side by side, each line
+    // holding one line of both, quoted with the whole block for both values.
+    private const string ColumnsBlock = "Elm Road 4 Harbour Street 17\n4020 Northtown 80331 Southcity\nSampleland Exampleland";
+
+    [Fact]
+    public void TwoAddressesSideBySideQuotedWithTheSharedBlockBothPass()
+    {
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("Elm Road 4\n4020 Northtown\nSampleland", ColumnsBlock),
+            Recipient = WithAddress("Harbour Street 17\n80331 Southcity\nExampleland", ColumnsBlock),
+        };
+
+        var result = Check(invoice, ColumnsBlock);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Fields);
+    }
+
+    [Fact]
+    public void OnePrintedAddressUsedForBothValuesStillFailsAsShared()
+    {
+        const string source = "Elm Road 4\n4020 Northtown";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("Elm Road 4\n4020 Northtown", source),
+            Recipient = WithAddress("Elm Road 4\n4020 Northtown", source),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(["Supplier.Address", "Recipient.Address"], result.Fields);
+        Assert.Equal(
+            "Supplier.Address: quote shared with Recipient.Address; Recipient.Address: quote shared with Supplier.Address",
+            result.Reason);
+    }
+
+    [Fact]
+    public void TheSameAddressPrintedTwiceInSeparateBlocksStillPasses()
+    {
+        const string source = "Elm Road 4\n4020 Northtown\nline\nline\nElm Road 4\n4020 Northtown";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("Elm Road 4, 4020 Northtown", "Elm Road 4"),
+            Recipient = WithAddress("Elm Road 4, 4020 Northtown", "Elm Road 4"),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Fields);
+    }
+
+    [Fact]
+    public void AnAddressFailingThePartCheckBesideTheColumnsKeepsItsReasonAndItsPartnerIsJudgedByQuote()
+    {
+        // The recipient's parts are all found, but the supplier's address fails the part check,
+        // so the pair is compared by the one shared quote occurrence, as before.
+        const string source = "Elm Road 4 Harbour Street 17\n4020 Northtown 80331 Southcity";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("Elm Road 4, Inventedland", source),
+            Recipient = WithAddress("Harbour Street 17, 80331 Southcity", source),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(["Supplier.Address", "Recipient.Address"], result.Fields);
+        Assert.Equal(
+            "Supplier.Address: address part 2 not found near its quote; Recipient.Address: quote shared with Supplier.Address",
+            result.Reason);
+    }
+
     [Fact]
     public void OtherPathsAreNotSplitIntoParts()
     {

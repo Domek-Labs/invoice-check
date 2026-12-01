@@ -19,7 +19,8 @@ namespace InvoiceCheck.Validation.Rules;
 /// <item><see cref="QuoteSpanCheck"/>: rule 1 (quote too long) and rule 2 (no occurrence within
 /// <see cref="QuoteScope.MaxQuoteLines"/> raw lines) of ADR 0014.</item>
 /// <item><see cref="AddressPartsCheck"/>: every further part of an address value near its quote.</item>
-/// <item><see cref="QuoteSharingCheck"/>: rule 3, two party values of the same kind sharing a quote.</item>
+/// <item><see cref="QuoteSharingCheck"/>: rule 3, two party values of the same kind sharing a quote;
+/// two addresses that both passed the part check are compared by their found parts.</item>
 /// <item><see cref="LineItemLocalityCheck"/>: rule 4, a line item's numbers on the line of its
 /// description; it does not fail, its paths are reported in <see cref="RuleResult.Unplaced"/>.</item>
 /// </list>
@@ -99,13 +100,17 @@ public sealed class SourceQuoteRule : IValidationRule
             }
 
             var admissible = QuoteSpanCheck.Admissible(match.Occurrences);
-            _candidates.Add(new QuoteCandidate(value, admissible));
             var reason = QuoteSpanCheck.Reason(match.Quote, admissible)
                 ?? (parts is null ? null : AddressPartsCheck.Reason(lines, parts, admissible));
             if (reason is not null)
             {
                 _reasons[value.Path] = reason;
             }
+
+            // Only an address without a reason has placements; rule 3 compares any other value,
+            // and an address with a reason, through its admissible quote occurrences.
+            var placements = parts is not null && reason is null ? AddressPartsCheck.Placements(lines, parts, admissible) : null;
+            _candidates.Add(new QuoteCandidate(value, admissible, placements));
         }
 
         public RuleResult Result(string ruleId)
