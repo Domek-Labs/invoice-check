@@ -26,7 +26,7 @@ The input is the synthetic sample invoice `SampleInvoice.Pdf()` (`tests/InvoiceC
 
 The ten `CheckReportJson.Serialize` outputs must be **byte-identical** — the report equality the pipeline already defines (ADR 0011), with nothing looser. `ReportComparison` (`tests/InvoiceCheck.Tests/Live/ReportComparison.cs`) compares each run with run 1. On a difference the failure message names the first differing run and the first JSON path at which it differs, found by walking both documents in order (`Run 4 differs from run 1 at $.values[12].sourceQuote.`); it never prints the model answer or a value.
 
-For every run the test also prints one line with the report status and the count of values per value status — the enum name, with the UI label where it differs: `Run 1: status Valid; values: Pass 27, Fail 0, Missing 0, Unchecked (Not checked) 0`. A stable but poor result (ten identical `NotValid` reports) is then visible, not hidden behind a green test. The documented command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
+For every run the test also prints one line with the report status and the count of values per value status — the enum name, with the UI label where it differs: `Run 1: status Valid; values: Pass 27, Fail 0, Missing 1, Unchecked (Not checked) 0`. A stable but poor result (ten identical `NotValid` reports) is then visible, not hidden behind a green test. The documented command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
 
 `ReportComparisonTests` tests the helper with plain facts and recorded answers, without the `Live` trait and without network; they run in every test run and in CI.
 

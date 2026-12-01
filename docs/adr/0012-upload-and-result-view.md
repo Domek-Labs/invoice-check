@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #11
 
+Amended: 2026-12-01 (#42) — `TaxExemptionNote` is grouped with the totals on the result page and in the CSV export. See the totals list under "Result page" below.
+
 ## Context
 
 The pipeline (ADR 0011) turns a PDF into a `CheckReport`, but nothing in the UI reaches it yet. The user should drop one PDF and see at a glance which values hold and which do not, with the evidence next to each value. Four things have to be decided: what the upload accepts and how its limits are enforced, where a report lives between the upload and the result page, how every status is shown so that an unconfirmed value never looks like a confirmed one, and what the user sees when something goes wrong.
@@ -29,7 +31,7 @@ Alternatives: keeping reports in the session or a cookie (too large, and a cooki
 `Pages/Result.cshtml` shows
 
 - the overall status badge (`Valid`, `Not valid`, `Unreadable`);
-- for a checked report, one table per section of `CheckReport.Values`, grouped by path in `ResultModel.Group`: parties (`Supplier.*`, `Recipient.*`), header (`Number`, `IssueDate`, `Currency`), line items (`LineItems[*]`), totals (`TaxBreakdown[*]`, `NetTotal`, `TaxTotal`, `GrossTotal`). A path that fits none lands in "Other values", so no value is ever dropped. Columns: field, value (as formatted in the report, invariant culture), source quote, status, reasons (`ValueVerdict.Reasons` joined with `; `, empty for `Pass` and `Missing`);
+- for a checked report, one table per section of `CheckReport.Values`, grouped by path in `ResultModel.Group`: parties (`Supplier.*`, `Recipient.*`), header (`Number`, `IssueDate`, `Currency`), line items (`LineItems[*]`), totals (`TaxBreakdown[*]`, `NetTotal`, `TaxTotal`, `GrossTotal`, and `TaxExemptionNote` since the amendment of 2026-12-01, #42; ADR 0003). A path that fits none lands in "Other values", so no value is ever dropped. Columns: field, value (as formatted in the report, invariant culture), source quote, status, reasons (`ValueVerdict.Reasons` joined with `; `, empty for `Pass` and `Missing`);
 - the rule results in report order with rule id, status and reason;
 - for an `Unreadable` report, the reason instead of any table.
 
