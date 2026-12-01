@@ -10,12 +10,46 @@ Prerequisites: .NET SDK 10.0 (pinned in `global.json`) with the ASP.NET Core run
 
 ```bash
 dotnet build --nologo -warnaserror
+scripts/check-styles.sh
 scripts/run-tests.sh
 scripts/check-names.sh
 scripts/check-language.sh
 ```
 
 The stack is fixed to C# on .NET 10 (see `docs/adr/0001-pinned-stack-csharp-dotnet10.md`): `Directory.Build.props` sets the target framework and compiler strictness for every project, `Directory.Build.targets` fails the build if a project overrides it, and `scripts/check-language.sh` rejects files in any other language.
+
+## Running the app
+
+```bash
+dotnet run --project src/InvoiceCheck
+```
+
+The app listens on the loopback interface only, on a port the operating system picks at each start (`http://127.0.0.1:0`), so several copies can run at once and nothing is reachable from other machines. After start it logs `Listening on http://127.0.0.1:<port>/` and opens that URL in the default browser (`cmd /c start` on Windows, `open` on macOS, `xdg-open` on Linux). If the browser cannot be opened, the log says so and names the URL to open by hand; the app keeps running.
+
+`ASPNETCORE_URLS`, `--urls` and `Kestrel:Endpoints` settings are ignored: the binding cannot be widened to other interfaces, and there is no HTTPS (the traffic stays on the machine).
+
+| Environment variable | Meaning |
+|---|---|
+| `INVOICECHECK_NO_BROWSER=1` | Do not open a browser; only log the URL (also `true`). For servers, CI and scripts. |
+
+To stop the app, press **Quit** at the bottom of any page (the page then says the tab can be closed), or press Ctrl+C in the terminal.
+
+Decision: `docs/adr/0010-local-hosting-and-single-stylesheet.md`.
+
+## One stylesheet
+
+`src/InvoiceCheck/wwwroot/css/app.css` defines all styling, and every page depends on it: the shared layout (`Pages/Shared/_Layout.cshtml`) links it, and every page uses that layout. The file starts with the design tokens, custom properties for every colour, length, font size, radius and the pass / fail / not-applicable status colours. They sit between `/* tokens:start */` and `/* tokens:end */`, once for the light scheme and once for the dark scheme (`prefers-color-scheme`). The rules below the tokens use only `var(--…)`. To change the look, change a token. Changing `--color-accent`, for example, changes the links, buttons, card border and focus ring on every page.
+
+`scripts/check-styles.sh [<root>]` enforces this. It walks every file on disk under `src/` (skipping `bin/` and `obj/`) and fails on:
+
+1. a `style=` attribute or `<style>` tag in `*.cshtml`, `*.razor`, `*.html`;
+2. any other `*.css` file;
+3. `Layout = null` outside `_Layout.cshtml`;
+4. a stylesheet `<link>` to anything but `/css/app.css`;
+5. `@import` in `app.css`;
+6. in `app.css` outside the token blocks, a colour literal (`#hex`, `rgb(`, `rgba(`, `hsl(`, `hsla(`, `hwb(`, `lab(`, `lch(`, `oklab(`, `oklch(`, and the named colours `white`, `black`, `red`, `green`, `blue`, `gray`, `grey`, `orange`, `yellow`, `purple`, `pink`, `brown`) or a `px`, `rem`, `em` or `pt` length in a property value. Comments, selectors and `@media` conditions are not inspected. `transparent`, `currentColor`, `inherit`, `none`, `%`, `vh`, `vw`, `fr`, `ch` and unitless numbers are allowed.
+
+It prints `<file>:<line>: rule <n>: …` per hit and exits 1 on any hit, 0 on none, and 2 when `app.css` is missing (the check did not run). Not checked: styling set from JavaScript or C#, and SVG presentation attributes. The check runs in CI and in `smoke_test`.
 
 ## Domain model and rule contract
 
@@ -132,7 +166,7 @@ Decision: `docs/adr/0009-model-endpoint-client.md`.
 
 ## Continuous integration
 
-`.github/workflows/ci.yml` runs on every pull request to `dev` and `main` and on every push to `dev`: one job on `ubuntu-latest` with the .NET SDK from `global.json`, running `dotnet build --nologo -warnaserror`, `scripts/run-tests.sh` and `scripts/check-language.sh`.
+`.github/workflows/ci.yml` runs on every pull request to `dev` and `main` and on every push to `dev`: one job on `ubuntu-latest` with the .NET SDK from `global.json`, running `dotnet build --nologo -warnaserror`, `scripts/check-styles.sh`, `scripts/run-tests.sh` and `scripts/check-language.sh`.
 
 `scripts/check-names.sh` does not run in CI. Its deny-list is kept outside the repository by design (`$NAME_DENYLIST`, default `~/.config/invoice-check/denylist`), so CI has nothing to check against; the name check stays a local gate, run by hand and as part of `smoke_test` in `AGENTS.md`.
 

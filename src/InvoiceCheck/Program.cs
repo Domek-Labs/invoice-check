@@ -1,4 +1,5 @@
 using InvoiceCheck.Extraction;
+using InvoiceCheck.Hosting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -7,9 +8,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddInvoiceCheckEnvironmentVariables();
 builder.Services.AddModelClient(builder.Configuration);
 
+// Loopback only, free port, browser launch, one stylesheet for every page.
+// Decision: docs/adr/0010-local-hosting-and-single-stylesheet.md
+builder.AddLocalHosting();
+builder.Services.AddRazorPages();
+
 var app = builder.Build();
 
-app.MapGet("/", () => Results.Text("invoice-check", "text/plain"));
+app.UseStaticFiles();
+app.UseRouting();
+app.MapRazorPages();
 
 app.Run();
 

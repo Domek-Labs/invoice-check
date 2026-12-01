@@ -1,6 +1,6 @@
-# Build, tests and the language check on every pull request to dev and main, and on push to dev.
+# Build, the style check, tests and the language check on every pull request to dev and main, and on push to dev.
 # The name check is not run here: its deny-list lives outside the repository by design.
-# Decision: docs/adr/0002-test-entry-point-and-ci.md
+# Decisions: docs/adr/0002-test-entry-point-and-ci.md, docs/adr/0010-local-hosting-and-single-stylesheet.md
 name: ci
 
 on:
@@ -22,6 +22,8 @@ jobs:
           global-json-file: global.json
       - name: Build
         run: dotnet build --nologo -warnaserror
+      - name: Style check
+        run: scripts/check-styles.sh
       - name: Tests
         run: scripts/run-tests.sh --junit "$RUNNER_TEMP/junit.xml"
       - name: Language check

@@ -1,0 +1,42 @@
+/* A minimal valid stylesheet. #fff 4px red in a comment is never matched. */
+:root {
+  /* tokens:start */
+  --color-accent: #1f5fa8;
+  --color-text: rgb(29 31 33);
+  --space: 1rem;
+  /* tokens:end */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* tokens:start */
+    --color-accent: hsl(212 75% 72%);
+    /* tokens:end */
+  }
+}
+
+@media (min-width: 40rem) {
+  .wide {
+    padding: var(--space);
+  }
+}
+
+#add:hover,
+#beef {
+  color: var(--color-accent);
+}
+
+.allowed {
+  color: currentColor;
+  background: transparent;
+  border: none;
+  font: inherit;
+  width: 50%;
+  height: 100vh;
+  max-width: 80vw;
+  grid-template-columns: 1fr 2fr;
+  min-width: 20ch;
+  margin: 0;
+  line-height: 1.5;
+  border-color: var(--color-red, var(--color-accent));
+}

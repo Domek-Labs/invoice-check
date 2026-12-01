@@ -1,0 +1,33 @@
+:root {
+  /* tokens:start */
+  --color-accent: #1f5fa8;
+  /* tokens:end */
+  --color-outside: #abc;
+}
+
+.colours {
+  color: #123456;
+  background: #11223344;
+  border-color: #abcd;
+  outline-color: rgb(1 2 3);
+  caret-color: rgba(1, 2, 3, 0.5);
+  text-decoration-color: hsl(10 20% 30%);
+  column-rule-color: hsla(10, 20%, 30%, 0.5);
+  accent-color: white;
+  fill: Black;
+  stroke: var(--color-x, grey);
+}
+
+.lengths {
+  margin: 4px;
+  padding: 1.5rem;
+  gap: 2em;
+  font-size: 12pt;
+  top: -3px;
+  width: calc(100% - 0.5rem);
+}
+
+.multi-line {
+  box-shadow:
+    0 0 var(--space) #000;
+}

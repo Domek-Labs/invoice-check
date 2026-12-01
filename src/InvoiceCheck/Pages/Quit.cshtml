@@ -1,0 +1,18 @@
+@page "/quit"
+@model InvoiceCheck.Pages.QuitModel
+@{
+    ViewData["Title"] = "Quit";
+}
+@if (Model.Stopped)
+{
+    <h1 class="page-title">invoice-check has stopped</h1>
+    <p class="lead">You can close this tab.</p>
+}
+else
+{
+    <h1 class="page-title">Quit invoice-check</h1>
+    <p class="lead">Quitting stops the program on this computer. Open it again to check more invoices.</p>
+    <form method="post" asp-page="/Quit">
+        <button type="submit" class="button">Quit now</button>
+    </form>
+}

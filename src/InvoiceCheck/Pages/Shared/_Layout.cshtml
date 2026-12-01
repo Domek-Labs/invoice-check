@@ -1,0 +1,33 @@
+@*
+    The shared layout of every page. It links the one stylesheet, /css/app.css, and nothing else:
+    no other stylesheet, no style attribute, no style block (scripts/check-styles.sh).
+    Decision: docs/adr/0010-local-hosting-and-single-stylesheet.md
+*@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>@(ViewData["Title"] is string title ? $"{title} - invoice-check" : "invoice-check")</title>
+    <link rel="stylesheet" href="~/css/app.css">
+</head>
+<body class="page">
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="site-header">
+        <a class="site-name" href="/">invoice-check</a>
+        <nav class="site-nav" aria-label="Main">
+            <a class="nav-link" href="/Settings">Settings</a>
+        </nav>
+    </header>
+    <main id="main" class="site-main" tabindex="-1">
+        @RenderBody()
+    </main>
+    <footer class="site-footer">
+        <p class="footer-note">Runs on this computer only.</p>
+        <form method="post" asp-page="/Quit" class="quit-form">
+            <button type="submit" class="button button-quiet">Quit</button>
+        </form>
+    </footer>
+</body>
+</html>
