@@ -845,4 +845,200 @@ public class SourceQuoteRuleTests
         Assert.Equal(["Number", "Supplier.Name", "Recipient.Name", "GrossTotal"], result.Fields);
         Assert.Equal("Number", result.Field);
     }
+
+    // Address parts (ADR 0014, amendment #41).
+
+    // Two columns joined line by line, as PDF text extraction returns them.
+    private const string SideBySide =
+        "From                        To\n" +
+        "Sample Supplier Ltd         Placeholder Customer Ltd\n" +
+        "1 Sample Street             2 Example Road\n" +
+        "1010 Sampletown             1020 Exampleville\n" +
+        "Sampleland                  Exampleland";
+
+    [Fact]
+    public void AddressesPrintedSideBySidePassPartByPart()
+    {
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("1 Sample Street, 1010 Sampletown, Sampleland", "1 Sample Street"),
+            Recipient = WithAddress("2 Example Road, 1020 Exampleville, Exampleland", "2 Example Road"),
+        };
+
+        var result = Check(invoice, SideBySide);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Fields);
+    }
+
+    [Fact]
+    public void APrintedBulletSeparatorMatchesAValueWrittenWithAComma()
+    {
+        const string source = "Sample Supplier Ltd\n1 Sample Street • 1010 Sampletown";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown", "1 Sample Street • 1010 Sampletown") };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void APartThatOccursNowhereFailsWithItsPosition()
+    {
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown, Inventedland", "1 Sample Street") };
+
+        var result = Check(invoice, SideBySide);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal(["Supplier.Address"], result.Fields);
+        Assert.Equal("Supplier.Address: address part 3 not found near its quote", result.Reason);
+    }
+
+    [Fact]
+    public void APartOneLinePastTheWindowFails()
+    {
+        // The quote starts on line 1; the window is lines 1 to MaxQuoteLines (3); the second part
+        // is on line 4.
+        const string source = "1 Sample Street\nBuilding 2\nFloor 3\n1010 Sampletown";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown", "1 Sample Street") };
+
+        Assert.Equal("Supplier.Address: address part 2 not found near its quote", Check(invoice, source).Reason);
+    }
+
+    [Fact]
+    public void APartOnTheLastLineOfTheWindowPasses()
+    {
+        const string source = "1 Sample Street\nBuilding 2\n1010 Sampletown";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown", "1 Sample Street") };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void APartAboveTheQuoteIsOutsideTheWindow()
+    {
+        const string source = "1010 Sampletown\n1 Sample Street";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown", "1 Sample Street") };
+
+        Assert.Equal("Supplier.Address: address part 2 not found near its quote", Check(invoice, source).Reason);
+    }
+
+    [Fact]
+    public void APartMaySpanLinesInsideTheWindow()
+    {
+        const string source = "1 Sample Street\nBuilding 2\n1010 Sampletown";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, Building 2 1010 Sampletown", "1 Sample Street") };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void TheSecondOccurrenceOfTheQuoteCanBeTheAnchor()
+    {
+        // The first occurrence (line 1) has the second part outside its window; the second
+        // occurrence (line 5) has it on the next line.
+        const string source = "1 Sample Street\nOther text\nMore text\nFiller\n1 Sample Street\n1010 Sampletown";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown", "1 Sample Street") };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void TheReportedPartIsTheFirstFailingPartOfTheFirstAnchor()
+    {
+        // Anchor on line 1 holds part 2 but not part 3; anchor on line 6 holds part 3 but not
+        // part 2. No anchor works; the first anchor in text order names part 3.
+        const string source = "1 Sample Street\n1010 Sampletown\nFiller 1\nFiller 2\nFiller 3\n1 Sample Street\nSampleland";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown, Sampleland", "1 Sample Street") };
+
+        Assert.Equal("Supplier.Address: address part 3 not found near its quote", Check(invoice, source).Reason);
+    }
+
+    [Fact]
+    public void AValueIsSplitAtLineBreaksBeforeItIsNormalised()
+    {
+        const string source = "1 Sample Street\n1010 Sampletown";
+        var passes = new Invoice([]) { Supplier = WithAddress("1 Sample Street\r\n1010 Sampletown", "1 Sample Street") };
+        var fails = new Invoice([]) { Supplier = WithAddress("1 Sample Street\nInventedland", "1 Sample Street") };
+
+        Assert.Equal(RuleStatus.Pass, Check(passes, source).Status);
+        Assert.Equal("Supplier.Address: address part 2 not found near its quote", Check(fails, source).Reason);
+    }
+
+    [Fact]
+    public void EmptyPartsAreDropped()
+    {
+        const string source = "1 Sample Street\n1010 Sampletown";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, , 1010 Sampletown,", "1 Sample Street") };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void AnAddressQuoteWithoutTheFirstPartDoesNotMatch()
+    {
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown", "1010 Sampletown") };
+
+        Assert.Equal("Supplier.Address: value does not match its quote", Check(invoice, SideBySide).Reason);
+    }
+
+    [Fact]
+    public void ASingleLineQuoteOfTheWholeAddressStillPasses()
+    {
+        const string source = "Sample Supplier Ltd\n1 Sample Street, 1010 Sampletown";
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, 1010 Sampletown", "1 Sample Street, 1010 Sampletown") };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void TheLengthRuleComesBeforeThePartCheck()
+    {
+        var quote = Padded("1 Sample Street ", 170);
+        var invoice = new Invoice([]) { Supplier = WithAddress("1 Sample Street, Inventedland", quote) };
+
+        Assert.Equal("Supplier.Address: quote too long (170 characters, at most 160)", Check(invoice, quote).Reason);
+    }
+
+    [Fact]
+    public void AnAddressFailingThePartCheckStillCountsInTheSharingRule()
+    {
+        // Both quotes have the one occurrence on line 1; the supplier's address fails the part
+        // check and keeps that reason, the recipient's fails as shared with it.
+        const string source = "1 Sample Street\n1010 Sampletown";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("1 Sample Street, Inventedland", "1 Sample Street"),
+            Recipient = WithAddress("1 Sample Street", "1 Sample Street"),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(["Supplier.Address", "Recipient.Address"], result.Fields);
+        Assert.Equal(
+            "Supplier.Address: address part 2 not found near its quote; Recipient.Address: quote shared with Supplier.Address",
+            result.Reason);
+    }
+
+    [Fact]
+    public void TwoAddressesSharingTheirOnlyOccurrenceStillFailAsShared()
+    {
+        const string source = "1 Sample Street\n1010 Sampletown";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("1 Sample Street, 1010 Sampletown", "1 Sample Street"),
+            Recipient = WithAddress("1 Sample Street, 1010 Sampletown", "1 Sample Street"),
+        };
+
+        Assert.Equal(
+            "Supplier.Address: quote shared with Recipient.Address; Recipient.Address: quote shared with Supplier.Address",
+            Check(invoice, source).Reason);
+    }
+
+    [Fact]
+    public void OtherPathsAreNotSplitIntoParts()
+    {
+        const string source = "Sample Supplier Ltd\nBranch Office";
+        var invoice = new Invoice([]) { Supplier = Named("Sample Supplier Ltd, Branch Office", "Sample Supplier Ltd") };
+
+        Assert.Equal("Supplier.Name: value does not match its quote", Check(invoice, source).Reason);
+    }
 }
