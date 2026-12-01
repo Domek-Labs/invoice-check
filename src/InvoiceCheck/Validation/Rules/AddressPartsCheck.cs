@@ -50,9 +50,12 @@ internal static class AddressPartsCheck
     /// The placements of an address that passed every earlier check, one per admissible quote
     /// occurrence (<paramref name="anchors"/>) that finds every part: per part, the occurrences
     /// that part may take there. A placement of rule 3 picks one occurrence per part. With one
-    /// part, the only choice is the anchor itself, so rule 3 compares the quote as before. With
-    /// more, the first part may take any of its occurrences that lie inside the anchor, every
-    /// further part any occurrence inside the anchor's window (as in <see cref="Reason"/>).
+    /// part, the only choice is the anchor itself: the whole quote occurrence is the one range.
+    /// That equals the previous quote comparison only when both addresses of the pair have one
+    /// part; beside an address with several parts, the range is compared against that address's
+    /// found parts. With more, the first part may take any of its occurrences that lie inside
+    /// the anchor, every further part any occurrence inside the anchor's window (as in
+    /// <see cref="Reason"/>).
     /// </summary>
     public static IReadOnlyList<AddressPlacement> Placements(SourceLines lines, IReadOnlyList<string> parts, IReadOnlyList<SourceOccurrence> anchors)
     {
