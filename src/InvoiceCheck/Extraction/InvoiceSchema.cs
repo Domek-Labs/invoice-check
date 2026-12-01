@@ -34,7 +34,8 @@ public sealed record InvoiceParseResult(Invoice? Invoice, string? UnreadableReas
 /// list. Problems are reported in schema order; within one object the declared properties come
 /// first, then unknown ones. Culture-independent.
 /// </para>
-/// Decision: docs/adr/0011-extraction-pipeline.md
+/// Decision: docs/adr/0011-extraction-pipeline.md, docs/adr/0003-invoice-model-and-rule-contract.md
+/// (amendments of 2026-12-01: tax exemption note, unit)
 /// </summary>
 public static class InvoiceSchema
 {
@@ -50,7 +51,8 @@ public static class InvoiceSchema
 
     private static readonly string[] LineItemProperties =
     [
-        Name(nameof(LineItem.Description)), Name(nameof(LineItem.Quantity)), Name(nameof(LineItem.UnitPrice)),
+        Name(nameof(LineItem.Description)), Name(nameof(LineItem.Quantity)), Name(nameof(LineItem.Unit)),
+        Name(nameof(LineItem.UnitPrice)),
         Name(nameof(LineItem.NetAmount)), Name(nameof(LineItem.TaxRate)),
     ];
 
@@ -77,7 +79,7 @@ public static class InvoiceSchema
     public static string Build()
     {
         var party = StrictObject(PartyProperties, [Text(), Text(), Text(), Text()], nullable: true);
-        var lineItem = StrictObject(LineItemProperties, [Text(), Number(), Number(), Number(), Number()]);
+        var lineItem = StrictObject(LineItemProperties, [Text(), Number(), Text(), Number(), Number(), Number()]);
         var taxLine = StrictObject(TaxLineProperties, [Number(), Number(), Number()]);
 
         var root = StrictObject(
@@ -220,11 +222,20 @@ public static class InvoiceSchema
     {
         var description = ReadText(o, nameof(LineItem.Description));
         var quantity = ReadNumber(o, nameof(LineItem.Quantity));
+        var unit = ReadText(o, nameof(LineItem.Unit));
         var unitPrice = ReadNumber(o, nameof(LineItem.UnitPrice));
         var netAmount = ReadNumber(o, nameof(LineItem.NetAmount));
         var taxRate = ReadNumber(o, nameof(LineItem.TaxRate));
         o.RejectUnknown();
-        return new LineItem { Description = description, Quantity = quantity, UnitPrice = unitPrice, NetAmount = netAmount, TaxRate = taxRate };
+        return new LineItem
+        {
+            Description = description,
+            Quantity = quantity,
+            Unit = unit,
+            UnitPrice = unitPrice,
+            NetAmount = netAmount,
+            TaxRate = taxRate,
+        };
     }
 
     private static TaxLine ReadTaxLine(ObjectReader o)

@@ -52,7 +52,8 @@ public sealed record InvoiceValue(string Path, ValueKind Kind, object? Value, st
 /// path appears once. The source-quote rule and the check report share this walk, so a path a
 /// rule names is the path a verdict carries.
 /// Decision: docs/adr/0007-model-proposes-code-decides.md (walk order and path notation;
-/// <c>TaxExemptionNote</c> after <c>Currency</c>: amendment of 2026-12-01),
+/// <c>TaxExemptionNote</c> after <c>Currency</c>: amendment of 2026-12-01;
+/// <c>LineItems[i].Unit</c> after <c>Quantity</c>: ADR 0003, amendment of 2026-12-01, unit),
 /// docs/adr/0011-extraction-pipeline.md (shared with the report)
 /// </summary>
 public static class InvoiceValues
@@ -76,6 +77,7 @@ public static class InvoiceValues
             var path = $"LineItems[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
             Add(values, $"{path}.Description", ValueKind.Text, line.Description);
             Add(values, $"{path}.Quantity", ValueKind.Number, line.Quantity);
+            Add(values, $"{path}.Unit", ValueKind.Text, line.Unit);
             Add(values, $"{path}.UnitPrice", ValueKind.Money, line.UnitPrice);
             Add(values, $"{path}.NetAmount", ValueKind.Money, line.NetAmount);
             Add(values, $"{path}.TaxRate", ValueKind.Number, line.TaxRate);

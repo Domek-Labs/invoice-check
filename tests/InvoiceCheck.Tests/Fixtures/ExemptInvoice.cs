@@ -79,6 +79,7 @@ public static class ExemptInvoice
             {
                 ["description"] = Value("Advisory session", "Advisory session 5 x 100,00 = 500,00"),
                 ["quantity"] = Value(5m, "Advisory session 5 x 100,00 = 500,00"),
+                ["unit"] = null,
                 ["unitPrice"] = Value(100.00m, "Advisory session 5 x 100,00 = 500,00"),
                 ["netAmount"] = Value(500.00m, "Advisory session 5 x 100,00 = 500,00"),
                 ["taxRate"] = null,

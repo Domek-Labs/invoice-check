@@ -170,6 +170,52 @@ public class InvoiceSchemaTests
         Assert.Equal("$.taxExemptionNote: required property missing", Unreadable(answer));
     }
 
+    // ---- unit of a line item (ADR 0003, amendment of 2026-12-01, unit) ----------------------
+
+    [Fact]
+    public void TheUnitIsANullableTextRightAfterTheQuantity()
+    {
+        var item = JsonNode.Parse(InvoiceSchema.Json)!["properties"]!["lineItems"]!["items"]!;
+        var keys = item["properties"]!.AsObject().Select(p => p.Key).ToList();
+        var required = item["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
+
+        Assert.Equal(["description", "quantity", "unit", "unitPrice", "netAmount", "taxRate"], keys);
+        Assert.Equal(keys, required);
+        var unit = item["properties"]!["unit"]!;
+        Assert.Equal(["object", "null"], unit["type"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(item["properties"]!["description"]!.ToJsonString(), unit.ToJsonString());
+    }
+
+    [Fact]
+    public void AUnitMapsToTheLineItemAndNullMapsToMissing()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["lineItems"]![1]!["unit"] = null;
+
+        var invoice = Readable(answer);
+
+        Assert.Equal(new Extracted<string?>("h", "Consulting hours 2 h x 50,00 = 100,00 20 %"), invoice.LineItems[0].Unit);
+        Assert.Same(Extracted<string?>.Missing, invoice.LineItems[1].Unit);
+    }
+
+    [Fact]
+    public void ALineItemWithoutTheUnitIsUnreadable()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["lineItems"]![0]!.AsObject().Remove("unit");
+
+        Assert.Equal("$.lineItems[0].unit: required property missing", Unreadable(answer));
+    }
+
+    [Fact]
+    public void ANumericUnitIsUnreadable()
+    {
+        var answer = SampleInvoice.Answer();
+        answer["lineItems"]![0]!["unit"] = new JsonObject { ["value"] = 5, ["sourceQuote"] = "5" };
+
+        Assert.Equal("$.lineItems[0].unit.value: expected a string or null", Unreadable(answer));
+    }
+
     // ---- unreadable answers ----------------------------------------------------------------
 
     [Fact]

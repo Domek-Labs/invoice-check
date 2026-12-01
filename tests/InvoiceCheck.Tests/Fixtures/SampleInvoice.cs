@@ -11,7 +11,7 @@ namespace InvoiceCheck.Tests.Fixtures;
 /// <summary>
 /// One invented invoice: its PDF (built in code) and the model answer that extracts it correctly.
 /// Every value is present, quoted verbatim from the text and arithmetically consistent
-/// (2 × 50.00 + 1 × 20.00 = 120.00 net, 20 % = 24.00 tax, 144.00 gross, a small invoice under
+/// (2 h × 50.00 + 1 pcs × 20.00 = 120.00 net, 20 % = 24.00 tax, 144.00 gross, a small invoice under
 /// § 11 (6) UStG). Names and addresses are placeholders. VAT IDs and IBANs use the user-assigned
 /// country code QZ, which no country has; the IBANs carry check digits computed with mod-97, so
 /// the IBAN rule passes, and the VAT ID rule has no check for QZ (not applicable).
@@ -39,8 +39,8 @@ public static class SampleInvoice
         "VAT ID QZ 987 654 321",
         $"IBAN {RecipientIban}",
         "Currency EUR",
-        "Consulting hours 2 x 50,00 = 100,00 20 %",
-        "Travel flat fee 1 x 20,00 = 20,00 20 %",
+        "Consulting hours 2 h x 50,00 = 100,00 20 %",
+        "Travel flat fee 1 pcs x 20,00 = 20,00 20 %",
         "VAT 20 % on 120,00 = 24,00",
         "Net total 120,00",
         "VAT total 24,00",
@@ -84,8 +84,8 @@ public static class SampleInvoice
         ["taxExemptionNote"] = null,
         ["lineItems"] = new JsonArray
         {
-            Line("Consulting hours", 2m, 50.00m, 100.00m, "Consulting hours 2 x 50,00 = 100,00 20 %"),
-            Line("Travel flat fee", 1m, 20.00m, 20.00m, "Travel flat fee 1 x 20,00 = 20,00 20 %"),
+            Line("Consulting hours", 2m, "h", 50.00m, 100.00m, "Consulting hours 2 h x 50,00 = 100,00 20 %"),
+            Line("Travel flat fee", 1m, "pcs", 20.00m, 20.00m, "Travel flat fee 1 pcs x 20,00 = 20,00 20 %"),
         },
         ["taxBreakdown"] = new JsonArray
         {
@@ -115,8 +115,8 @@ public static class SampleInvoice
         "Supplier.Name", "Supplier.Address", "Supplier.VatId", "Supplier.Iban",
         "Recipient.Name", "Recipient.Address", "Recipient.VatId", "Recipient.Iban",
         "Currency", "TaxExemptionNote",
-        "LineItems[1].Description", "LineItems[1].Quantity", "LineItems[1].UnitPrice", "LineItems[1].NetAmount", "LineItems[1].TaxRate",
-        "LineItems[2].Description", "LineItems[2].Quantity", "LineItems[2].UnitPrice", "LineItems[2].NetAmount", "LineItems[2].TaxRate",
+        "LineItems[1].Description", "LineItems[1].Quantity", "LineItems[1].Unit", "LineItems[1].UnitPrice", "LineItems[1].NetAmount", "LineItems[1].TaxRate",
+        "LineItems[2].Description", "LineItems[2].Quantity", "LineItems[2].Unit", "LineItems[2].UnitPrice", "LineItems[2].NetAmount", "LineItems[2].TaxRate",
         "TaxBreakdown[1].Rate", "TaxBreakdown[1].Net", "TaxBreakdown[1].Tax",
         "NetTotal", "TaxTotal", "GrossTotal",
     ];
@@ -125,10 +125,11 @@ public static class SampleInvoice
 
     private static JsonObject Value(decimal value, string quote) => new() { ["value"] = value, ["sourceQuote"] = quote };
 
-    private static JsonObject Line(string description, decimal quantity, decimal unitPrice, decimal net, string quote) => new()
+    private static JsonObject Line(string description, decimal quantity, string unit, decimal unitPrice, decimal net, string quote) => new()
     {
         ["description"] = Value(description, quote),
         ["quantity"] = Value(quantity, quote),
+        ["unit"] = Value(unit, quote),
         ["unitPrice"] = Value(unitPrice, quote),
         ["netAmount"] = Value(net, quote),
         ["taxRate"] = Value(20m, quote),

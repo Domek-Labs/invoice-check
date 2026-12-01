@@ -744,6 +744,26 @@ public class SourceQuoteRuleTests
     public void AQuantityQuotedFromTheAdjacentItemsLineFails()
     {
         // Review example 16 of #9: the quantity of item 1 quoted from item 2's line.
+        // Item 2 is extracted too: its description on the line below item 1 keeps that line from
+        // counting as item 1's numbers line (amendment of 2026-12-01 in ADR 0014).
+        var item = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00") with
+        {
+            Quantity = Num(1m, "Travel flat fee 1 x 20,00 = 20,00"),
+        };
+        var second = Item("Travel flat fee", "Travel flat fee 1 x 20,00 = 20,00");
+
+        var result = Check(new Invoice([item, second]), ItemTable);
+
+        Assert.Equal(["LineItems[1].Quantity"], result.Fields);
+        Assert.Equal("LineItems[1].Quantity: quote not on the line of item 1", result.Reason);
+    }
+
+    [Fact]
+    public void AQuantityQuotedFromTheLineOfAnItemThatWasNotExtractedPasses()
+    {
+        // Documented gap, ADR 0014 "What still passes" (amendment of 2026-12-01): review
+        // example 16 with item 2 left out. No extracted description is on the line below item 1,
+        // so that line counts as item 1's numbers line. net-total is what catches it.
         var item = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00") with
         {
             Quantity = Num(1m, "Travel flat fee 1 x 20,00 = 20,00"),
@@ -751,8 +771,8 @@ public class SourceQuoteRuleTests
 
         var result = Check(new Invoice([item]), ItemTable);
 
-        Assert.Equal(["LineItems[1].Quantity"], result.Fields);
-        Assert.Equal("LineItems[1].Quantity: quote not on the line of item 1", result.Reason);
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Fields);
     }
 
     [Fact]
@@ -820,6 +840,90 @@ public class SourceQuoteRuleTests
 
         Assert.Equal(["LineItems[1].Description"], first.Fields);
         Assert.Equal(["LineItems[1].Description"], second.Fields);
+    }
+
+    // Rule 4, amendment of 2026-12-01: a description printed on the line above its numbers.
+
+    private const string NumbersLine = "2 % 25 12,00 3,00";
+
+    private static LineItem Surcharge(string numbersQuote) => Item("Handling surcharge", "Handling surcharge") with
+    {
+        Quantity = Num(25m, numbersQuote),
+        UnitPrice = Num(12.00m, numbersQuote),
+        NetAmount = Num(3.00m, numbersQuote),
+    };
+
+    private const string NumbersBelowFields =
+        "LineItems[2].Quantity: quote not on the line of item 2; LineItems[2].UnitPrice: quote not on the line of item 2; "
+        + "LineItems[2].NetAmount: quote not on the line of item 2";
+
+    [Fact]
+    public void NumbersOnTheLineDirectlyBelowTheirDescriptionPass()
+    {
+        const string source = "Consulting hours 2 x 50,00 = 100,00\nHandling surcharge\n2  %  25  12,00  3,00\nNet total 103,00";
+        var first = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00") with { Quantity = Num(2m, "2 x 50,00") };
+
+        var result = Check(new Invoice([first, Surcharge(NumbersLine)]), source);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+    }
+
+    [Fact]
+    public void NumbersTwoLinesBelowTheirDescriptionFail()
+    {
+        const string source = "Consulting hours 2 x 50,00 = 100,00\nHandling surcharge\nas agreed\n2 % 25 12,00 3,00";
+        var first = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00");
+
+        var result = Check(new Invoice([first, Surcharge(NumbersLine)]), source);
+
+        Assert.Equal(["LineItems[2].Quantity", "LineItems[2].UnitPrice", "LineItems[2].NetAmount"], result.Fields);
+        Assert.Equal(NumbersBelowFields, result.Reason);
+    }
+
+    [Fact]
+    public void ABlankLineBetweenDescriptionAndNumbersCountsAsALine()
+    {
+        const string source = "Consulting hours 2 x 50,00 = 100,00\nHandling surcharge\n\n2 % 25 12,00 3,00";
+        var first = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00");
+
+        var result = Check(new Invoice([first, Surcharge(NumbersLine)]), source);
+
+        Assert.Equal(NumbersBelowFields, result.Reason);
+    }
+
+    [Fact]
+    public void TheLineBelowFailsWhenItHoldsAnotherItemsDescription()
+    {
+        const string source = "Consulting hours 2 x 50,00 = 100,00\nHandling surcharge\nPackaging 2 % 25 12,00 3,00";
+        var first = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00");
+        var third = Item("Packaging", "Packaging");
+
+        var result = Check(new Invoice([first, Surcharge(NumbersLine), third]), source);
+
+        Assert.Equal(["LineItems[2].Quantity", "LineItems[2].UnitPrice", "LineItems[2].NetAmount"], result.Fields);
+        Assert.Equal(NumbersBelowFields, result.Reason);
+    }
+
+    [Fact]
+    public void NumbersOnTheLineAboveTheirDescriptionStillFail()
+    {
+        const string source = "Consulting hours 2 x 50,00 = 100,00\n2 % 25 12,00 3,00\nHandling surcharge";
+        var first = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00");
+
+        var result = Check(new Invoice([first, Surcharge(NumbersLine)]), source);
+
+        Assert.Equal(NumbersBelowFields, result.Reason);
+    }
+
+    [Fact]
+    public void ANumbersQuoteReachingTwoLinesDownDoesNotCountAsTheLineBelow()
+    {
+        const string source = "Handling surcharge\n2 % 25 12,00\n3,00";
+        var item = Item("Handling surcharge", "Handling surcharge") with { NetAmount = Num(3.00m, "12,00 3,00") };
+
+        var result = Check(new Invoice([item]), source);
+
+        Assert.Equal("LineItems[1].NetAmount: quote not on the line of item 1", result.Reason);
     }
 
     // Order and one reason per value.

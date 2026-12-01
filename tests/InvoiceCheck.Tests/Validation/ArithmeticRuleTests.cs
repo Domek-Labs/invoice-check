@@ -225,6 +225,69 @@ public class ArithmeticRuleTests
 
     // ---- tax-per-rate --------------------------------------------------------------------
 
+    // Percentage lines (ADR 0004, amendment of 2026-12-01, unit).
+
+    private static LineItem WithUnit(LineItem line, string? unit) =>
+        line with { Unit = unit is null ? Extracted<string?>.Missing : new Extracted<string?>(unit, null) };
+
+    [Fact]
+    public void APercentLineIsCheckedAsQuantityPercentOfTheUnitPrice()
+    {
+        var result = Run(new LineItemAmountRule(), Totals(null, null, null, WithUnit(Line(25m, 12.00m, 3.00m), "%")));
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Equal("1 line checked.", result.Reason);
+    }
+
+    [Fact]
+    public void AWrongPercentLineFailsNamingItAsPercent()
+    {
+        var result = Run(new LineItemAmountRule(), Totals(null, null, null,
+            Line(1m, 10.00m, 10.00m),
+            WithUnit(Line(25m, 12.00m, 3.10m), "%")));
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("1 of 2 lines checked wrong. line 2 (percent): expected 3.00, found 3.10", result.Reason);
+        Assert.Equal("LineItems[2].NetAmount", result.Field);
+    }
+
+    [Fact]
+    public void APercentUnitIsComparedAfterTrimming()
+    {
+        var result = Run(new LineItemAmountRule(), Totals(null, null, null, WithUnit(Line(25m, 12.00m, 3.00m), " % ")));
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+    }
+
+    [Fact]
+    public void AnHourUnitKeepsQuantityTimesUnitPrice()
+    {
+        Assert.Equal(RuleStatus.Pass, Run(new LineItemAmountRule(), Totals(null, null, null, WithUnit(Line(2m, 50.00m, 100.00m), "h"))).Status);
+
+        var result = Run(new LineItemAmountRule(), Totals(null, null, null, WithUnit(Line(25m, 12.00m, 3.00m), "h")));
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("1 of 1 line checked wrong. line 1: expected 300.00, found 3.00", result.Reason);
+    }
+
+    [Fact]
+    public void AMissingUnitKeepsQuantityTimesUnitPrice()
+    {
+        Assert.Equal(RuleStatus.Pass, Run(new LineItemAmountRule(), Totals(null, null, null, Line(2m, 50.00m, 100.00m))).Status);
+
+        var result = Run(new LineItemAmountRule(), Totals(null, null, null, WithUnit(Line(25m, 12.00m, 3.00m), null)));
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Contains("line 1: expected 300.00, found 3.00", result.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("(percent)", result.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APercentLineUsesTheSameRoundingTolerance()
+    {
+        // 7.5 % of 13.33 = 0.99975, rounded 1.00; 1.01 is within one cent, 1.02 is not.
+        Assert.Equal(RuleStatus.Pass, Run(new LineItemAmountRule(), Totals(null, null, null, WithUnit(Line(7.5m, 13.33m, 1.01m), "%"))).Status);
+        Assert.Equal(RuleStatus.Fail, Run(new LineItemAmountRule(), Totals(null, null, null, WithUnit(Line(7.5m, 13.33m, 1.02m), "%"))).Status);
+    }
+
     [Fact]
     public void TaxPerRatePassesForNet100Rate19Tax19()
     {

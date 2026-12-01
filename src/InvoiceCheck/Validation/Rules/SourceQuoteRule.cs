@@ -21,8 +21,11 @@ namespace InvoiceCheck.Validation.Rules;
 /// <see cref="QuoteSpansTooManyLines"/>; (3) two party values of the same kind (name, address,
 /// VAT ID, IBAN) without a pair of non-overlapping occurrences → <c>quote shared with</c> the
 /// other path; (4) a line item's quantity, unit price or net amount with no occurrence on a line
-/// of its confirmed description → <c>quote not on the line of item</c>. Rules 3 and 4 use only
-/// the occurrences within the line span (<see cref="SourceLines"/>).
+/// of its confirmed description → <c>quote not on the line of item</c>; an occurrence on the raw
+/// line directly after the last line of an admissible description occurrence also counts, unless
+/// that line holds an admissible occurrence of another item's description (ADR 0014, amendment
+/// of 2026-12-01, description above its numbers). Rules 3 and 4 use only the occurrences within
+/// the line span (<see cref="SourceLines"/>).
 /// Address values (<c>Supplier.Address</c>, <c>Recipient.Address</c>) are matched part by part
 /// (ADR 0014, amendment #41): the raw value is split at line breaks and <c>,</c>, each part
 /// normalised and trimmed, empty parts dropped. After rules 1 and 2 passed, every further part
@@ -569,15 +572,27 @@ public sealed class SourceQuoteRule : IValidationRule
         }
 
         // Rule 4: Quantity, UnitPrice and NetAmount of an item must have an admissible
-        // occurrence sharing a raw line with an admissible occurrence of the item's Description.
-        // Applies only when the Description passed ADR 0007 and rules 1 and 2.
+        // occurrence sharing a raw line with an admissible occurrence of the item's Description,
+        // or lying on the raw line directly after the last line of such a Description occurrence
+        // when that line holds no admissible occurrence of another item's Description (ADR 0014,
+        // amendment of 2026-12-01). One line only: two lines down still fails. Applies only when
+        // the Description passed ADR 0007 and rules 1 and 2. Every Description that passed
+        // ADR 0007 counts as another item's Description, whatever its own later reason, so a
+        // doubtful description still blocks the line below it.
         private void ApplyLineItemLocality()
         {
             var descriptions = new Dictionary<string, Candidate>(StringComparer.Ordinal);
+            var allDescriptions = new List<(string Item, SourceOccurrence Occurrence)>();
             foreach (var candidate in _candidates)
             {
                 var (item, field) = LineItemField(candidate.Value.Path);
-                if (field == "Description" && !_reasons.ContainsKey(candidate.Value.Path))
+                if (field != "Description")
+                {
+                    continue;
+                }
+
+                allDescriptions.AddRange(candidate.Admissible.Select(o => (item!, o)));
+                if (!_reasons.ContainsKey(candidate.Value.Path))
                 {
                     descriptions[item!] = candidate;
                 }
@@ -594,11 +609,34 @@ public sealed class SourceQuoteRule : IValidationRule
                 }
 
                 var onItsLine = candidate.Admissible.Any(o => description.Admissible.Any(o.SharesALineWith));
-                if (!onItsLine)
+                var onTheLineBelow = !onItsLine && candidate.Admissible.Any(o =>
+                    description.Admissible.Any(d => IsOnTheFreeLineBelow(o, d, item!, allDescriptions)));
+                if (!onItsLine && !onTheLineBelow)
                 {
                     _reasons[candidate.Value.Path] = QuoteNotOnItemLine(item!);
                 }
             }
+        }
+
+        // True when occurrence lies wholly on the raw line directly after the last line of the
+        // description occurrence, and no admissible occurrence of another item's description
+        // touches that line.
+        private static bool IsOnTheFreeLineBelow(
+            SourceOccurrence occurrence,
+            SourceOccurrence description,
+            string item,
+            IReadOnlyList<(string Item, SourceOccurrence Occurrence)> allDescriptions)
+        {
+            var below = description.LastLine + 1;
+            if (occurrence.FirstLine != below || occurrence.LastLine != below)
+            {
+                return false;
+            }
+
+            return !allDescriptions.Any(d =>
+                !string.Equals(d.Item, item, StringComparison.Ordinal)
+                && d.Occurrence.FirstLine <= below
+                && below <= d.Occurrence.LastLine);
         }
     }
 }

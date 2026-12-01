@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #27
 
 Amended: 2026-12-01 (#41) — an address value is matched part by part near its quote, so an address printed beside the other party's address can pass. See "Amendment of 2026-12-01: address parts" below.
 
+Amended: 2026-12-01 (#43) — rule 4 also accepts numbers on the line directly after the description, unless that line holds another extracted item's description; a quote from the line of an item that was not extracted can then pass. See "Amendment of 2026-12-01: description above its numbers (#43)" below.
+
 ## Context
 
 The source-quote rule (ADR 0007) confirms a value when its quote occurs somewhere in the invoice text and the value follows from it. The review of #9 showed what that still lets through. Its falsification examples, by number:
@@ -11,7 +13,7 @@ The source-quote rule (ADR 0007) confirms a value when its quote occurs somewher
 - **4:** the recipient's name given as `Supplier.Name`, quoted from the recipient's line;
 - **5:** the value `Ltd` with the whole document as its quote — the report was `Valid`;
 - **15:** the supplier's IBAN given as `Recipient.Iban`, quoted from the supplier's line — the report was `Valid`;
-- **16:** `LineItems[1].Quantity` quoted from the line of item 2 — the value itself was `Pass`. Rule 4 below closes this for a quote that lies on item 2's line only; it does not close every way of taking a value from another item (see "What still passes").
+- **16:** `LineItems[1].Quantity` quoted from the line of item 2 — the value itself was `Pass`. Rule 4 below closes this for a quote that lies on item 2's line only, as long as item 2's description is extracted and passes the checks of ADR 0007 (amendment of 2026-12-01, description above its numbers); it does not close every way of taking a value from another item (see "What still passes").
 
 A quote that may be the whole document, or that two fields may share, is too weak a check for "the model never has the last word". This ADR narrows what counts as a supporting quote, with rules a script can decide.
 
@@ -68,6 +70,7 @@ These rules are textual; they make the quote small, local and owned by one field
   - a 2- or 3-line quote that spans the item's own line and the line of another item; the occurrence shares the item's own line with the description, so the value of the other item passes;
   - a short numeric quote, such as `1`, that matches inside another number on the item's own line (the `1` in `100,00`); occurrences are not bound to token boundaries;
   - a Description quote that occurs on several item lines, such as `20 %`; every one of those lines then counts as the item's line.
+- **A value from the line of an item that was not extracted** (amendment of 2026-12-01, description above its numbers): when the next item's description is missing from the answer, fails the checks of ADR 0007 or has no admissible occurrence, its line directly below the item's description counts as the item's numbers line, so item 1's quantity quoted from item 2's line passes. With item 2 left out, `net-total` (ADR 0004) compares the printed net total with a sum that lacks item 2's net amount and fails, as long as the net total and every extracted line's net amount are present (otherwise it is not applicable) and item 2's net amount is not zero.
 - **A same-kind value whose partner is absent or rejected.** Rule 3 decides only when the partner value of the same kind passed the checks of ADR 0007 and has at least one admissible occurrence (within 3 lines): the recipient's IBAN given as `Supplier.Iban`, with no `Recipient.Iban` extracted, or with one whose quote is not found, passes.
 - **A truncated partner that also occurs elsewhere.** If the partner value is cut short (`Ltd` as `Recipient.Name`) and its text also occurs at another place, a non-overlapping pair exists and rule 3 no longer fails the misassigned value (the recipient's name as `Supplier.Name`, review example 4).
 
@@ -120,6 +123,35 @@ No rule, threshold, schema or report changes. `ExtractionPromptTests` pins the n
 
 - Extraction must quote each value from its own line or block: a quote of more than 160 characters, or one that spans more than three lines, fails.
 - Two parties cannot both be confirmed by one printing of a name, address, VAT ID or IBAN.
-- When an item's description is confirmed, a line-item quantity, unit price or net amount needs at least one admissible occurrence that shares a source line with at least one admissible occurrence of the Description quote. A quote of another item's line alone fails; a wider quote that also covers the item's own line, a digit fragment on that line, or an ambiguous description still passes (see "What still passes").
+- When an item's description is confirmed, a line-item quantity, unit price or net amount needs at least one admissible occurrence that shares a source line with at least one admissible occurrence of the Description quote. A quote of another item's line alone fails when that item's description is extracted and passed; otherwise the line directly after the description counts (amendment of 2026-12-01, description above its numbers). A wider quote that also covers the item's own line, a digit fragment on that line, or an ambiguous description still passes (see "What still passes").
 - The shared sample invoice still yields `Valid`: every quote is one line, under 160 characters, and party values come from different lines.
 - `SourceQuoteRule` and `SourceLines` link this ADR; ADR 0007 points here.
+
+## Amendment of 2026-12-01: description above its numbers (#43)
+
+**Context.** Some invoices print an item's description on one line and its numbers on the next:
+
+```
+Handling surcharge
+2  %  25  12,00  3,00
+```
+
+Rule 4 required quantity, unit price and net amount to share a raw line with the description, so all three failed with `quote not on the line of item 2` on a correct invoice.
+
+**Decision.** Rule 4 gets one more way to be on the item's line. An admissible occurrence of `Quantity`, `UnitPrice` or `NetAmount` also counts when:
+
+1. it lies wholly on the raw line **directly after** the last line of an admissible occurrence of the item's `Description` quote, and
+2. that following line holds no admissible occurrence of **another** item's `Description` quote. Every other item's description that passed the checks of ADR 0007 counts here, whatever its own later reason, so a doubtful description still blocks the line below it.
+
+One line only. Numbers two lines down still fail, and a blank line in between counts as that line (blank lines keep their number, see "Raw source lines"). Numbers on the line above the description still fail. "Description passed" keeps its meaning (operator decisions above).
+
+**Why one following line differs from the rejected 3-line window.** The window was rejected because adjacent items lie inside it: item 1's quantity quoted from item 2's line would pass (review example 16). The following line is accepted only when no other item's description is on it, which is exactly the line of example 16: there item 2's description stands on the line after item 1, so a quote from it still fails. And it is one line in one direction, so the numbers of the next item, which come after that item's own description, are never reached.
+
+**Unit.** `LineItems[i].Unit` (ADR 0003, amendment of 2026-12-01, unit) is not a rule-4 field; its quote is checked by ADR 0007 and rules 1 and 2 only.
+
+**What still passes.** A number quoted from the line directly after an item's description when the item printed on that line was not extracted, or its description failed the checks of ADR 0007 or has no admissible occurrence: that line then holds no admissible occurrence of another item's description, so it counts for the item above, whether or not that item has numbers on its own line. Review example 16 with item 2 left out passes this rule (`SourceQuoteRuleTests`). What catches it is `net-total` (ADR 0004): it compares the printed net total with the sum of the extracted lines' net amounts, which lacks the left-out item's amount, so it fails as long as the net total and every extracted line's net amount are present (otherwise it is not applicable) and the left-out item's net amount is not zero. The line-item arithmetic often fails as well. Text matching cannot close it (see "What still passes" above).
+
+**Alternatives.** Any following line up to the next description (reaches arbitrarily far down, into totals or footers). A 3-line window (rejected above). Asking the model to quote description and numbers as one 2-line passage (the quote would also hold the other values of the line and pass anyway under the existing shared-line test; it is still accepted, but cannot be relied on).
+
+**Consequences.** `SourceQuoteRule` rule 4 and the README describe the step. Review example 16 still fails, both in `SourceQuoteRuleTests` (with item 2 extracted) and in the pipeline test with the shared sample.
+

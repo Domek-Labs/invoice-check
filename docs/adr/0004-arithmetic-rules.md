@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #3
 
 Amended: 2026-12-01 (#42) — `gross-total` counts the tax as zero when a tax exemption note stands in for the tax breakdown. See "Amendment of 2026-12-01: tax exemption note" below.
 
+Amended: 2026-12-01 (#43) — `line-item-amount` checks a line with unit `%` as quantity percent of the unit price. See "Amendment of 2026-12-01: percentage lines" below.
+
 ## Context
 
 Wrong sums are the most common invoice error and the easiest place for a model to invent a number. Arithmetic is fully decidable in code, so the model's numbers are recomputed and never trusted. Five rules need one shared answer to: where rounding happens, how much difference is allowed, how a rule that checks many lines reports one result, what counts as a missing input, and how `Field` names a line.
@@ -14,7 +16,7 @@ Wrong sums are the most common invoice error and the easiest place for a model t
 
   | Id | Class | Checks | `Field` |
   |---|---|---|---|
-  | `line-item-amount` | `LineItemAmountRule` | per line: quantity × unit price = net amount | `LineItems[<i>].NetAmount` |
+  | `line-item-amount` | `LineItemAmountRule` | per line: quantity × unit price = net amount (quantity / 100 × unit price for a `%` unit, amendment of 2026-12-01) | `LineItems[<i>].NetAmount` |
   | `tax-per-rate` | `TaxPerRateRule` | per tax line: net × rate / 100 = tax | `TaxBreakdown[<i>].Tax` |
   | `net-total` | `NetTotalRule` | sum of line net amounts = net total | `NetTotal` |
   | `tax-total` | `TaxTotalRule` | sum of tax-line taxes = tax total | `TaxTotal` |
@@ -66,3 +68,20 @@ The note, confirmed by its quote (`source-quote`, ADR 0007), is what states the 
 - Let `tax-total` pass with 0: it checks the sum of tax lines against the tax total, and there is neither. Rejected; it stays `NotApplicable`.
 
 **Consequences.** `GrossTotalRule` reads `TaxExemptionNote` and `TaxBreakdown` in addition to the three totals. The exception is the only place an arithmetic rule counts a missing amount as zero; another one needs a change of this ADR.
+
+## Amendment of 2026-12-01: percentage lines (#43)
+
+**Context.** A line that charges a share of a price prints unit `%`, quantity `25`, unit price `12.00` and net `3.00`. `line-item-amount` computed 25 × 12.00 = 300.00 and failed a correct line. The line item now carries its printed unit (ADR 0003, amendment of 2026-12-01, unit).
+
+**Decision.**
+- A line whose `Unit` value, trimmed, is `%` is a **percentage line**: `line-item-amount` checks `quantity / 100 × unit price = net amount`, with the same rounding and tolerance (`Amounts.Matches`).
+- A failing percentage line is named `line <i> (percent)` in the reason: `1 of 2 lines checked wrong. line 2 (percent): expected 3.00, found 3.10`. `Field` and `Fields` stay `LineItems[<i>].NetAmount`; only the reason text changes. `PerLineCheck` takes an optional label per checked line for this.
+- Every other unit, and a missing unit, keeps `quantity × unit price`. A missing quantity, unit price or net amount skips the line as before; a missing unit never does.
+- The unit is a quoted value: `source-quote` confirms it against the text (ADR 0007), so the model's answer alone never switches a line to percent.
+
+**Alternatives.**
+- Accept a line when either `quantity × unit price` or `quantity / 100 × unit price` matches: a wrong net amount that happens to equal the other product would pass, and the reason could not say which check ran. Rejected.
+- Treat `percent`, `pct` and similar words like `%`: they have no fixed spelling across invoices; adding one is a change of this ADR. Not chosen.
+
+**Consequences.** `LineItemAmountRule` reads `Unit`. `net-total` and `tax-per-rate` are unchanged; they use the printed net amounts.
+
