@@ -1,22 +1,40 @@
 using InvoiceCheck.Domain;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace InvoiceCheck.Validation;
 
 /// <summary>
 /// Runs a fixed list of rules against an invoice and returns one result per rule, ordered by
 /// rule id with ordinal comparison. Rule ids must be unique and non-empty; the constructor
-/// rejects duplicates. A rule that throws yields a <see cref="RuleStatus.Fail"/> result naming
-/// the exception type; the run continues with the next rule.
-/// Decision: docs/adr/0003-invoice-model-and-rule-contract.md
+/// rejects duplicates. A rule that throws yields a <see cref="RuleStatus.Fail"/> result with the
+/// fixed reason <see cref="InternalErrorReason"/>, never the exception type or message; the
+/// exception is logged once at <see cref="LogLevel.Error"/> with the rule id, and the run
+/// continues with the next rule.
+/// Decision: docs/adr/0003-invoice-model-and-rule-contract.md,
+/// docs/adr/0015-rule-error-reason.md
 /// </summary>
 public sealed class RuleSet
 {
-    private readonly IValidationRule[] _rules;
+    /// <summary>The reason of the <see cref="RuleStatus.Fail"/> result for a rule that threw.</summary>
+    public const string InternalErrorReason = "The rule could not be completed (internal error).";
 
-    /// <summary>Creates a rule set. Throws <see cref="ArgumentException"/> on a null rule, an empty id or a duplicate id.</summary>
+    private readonly IValidationRule[] _rules;
+    private readonly IReadOnlyList<IValidationRule> _readOnlyRules;
+    private readonly ILogger<RuleSet> _logger;
+
+    /// <summary>Creates a rule set that does not log. Throws <see cref="ArgumentException"/> on a null rule, an empty id or a duplicate id.</summary>
     public RuleSet(IEnumerable<IValidationRule> rules)
+        : this(rules, NullLogger<RuleSet>.Instance)
+    {
+    }
+
+    /// <summary>Creates a rule set that logs a throwing rule to <paramref name="logger"/>. Throws <see cref="ArgumentException"/> on a null rule, an empty id or a duplicate id.</summary>
+    public RuleSet(IEnumerable<IValidationRule> rules, ILogger<RuleSet> logger)
     {
         ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(logger);
+        _logger = logger;
 
         var list = new List<IValidationRule>();
         var ids = new HashSet<string>(StringComparer.Ordinal);
@@ -41,10 +59,11 @@ public sealed class RuleSet
         }
 
         _rules = [.. list.OrderBy(r => r.Id, StringComparer.Ordinal)];
+        _readOnlyRules = Array.AsReadOnly(_rules);
     }
 
-    /// <summary>The rules in the order they run: by id, ordinal.</summary>
-    public IReadOnlyList<IValidationRule> Rules => _rules;
+    /// <summary>The rules in the order they run: by id, ordinal. A read-only view; a cast cannot write into the set.</summary>
+    public IReadOnlyList<IValidationRule> Rules => _readOnlyRules;
 
     /// <summary>Runs every rule exactly once and returns the results ordered by rule id.</summary>
     public IReadOnlyList<RuleResult> Run(Invoice invoice, string sourceText)
@@ -61,7 +80,7 @@ public sealed class RuleSet
         return results;
     }
 
-    private static RuleResult RunOne(IValidationRule rule, Invoice invoice, string sourceText)
+    private RuleResult RunOne(IValidationRule rule, Invoice invoice, string sourceText)
     {
         RuleResult? result;
         try
@@ -70,7 +89,8 @@ public sealed class RuleSet
         }
         catch (Exception ex)
         {
-            return new RuleResult(rule.Id, RuleStatus.Fail, $"Rule threw {ex.GetType().Name}: {ex.Message}");
+            _logger.LogError(ex, "Rule {RuleId} threw and was reported as failed", rule.Id);
+            return new RuleResult(rule.Id, RuleStatus.Fail, InternalErrorReason);
         }
 
         if (result is null)

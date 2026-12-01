@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json.Nodes;
 using InvoiceCheck.Application;
@@ -7,8 +8,10 @@ using InvoiceCheck.Tests.Fakes;
 using InvoiceCheck.Tests.Fixtures;
 using InvoiceCheck.Validation;
 using InvoiceCheck.Validation.Rules;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace InvoiceCheck.Tests.Application;
 
@@ -342,7 +345,7 @@ public class InvoiceCheckServiceTests
         [
             RuleResult.ForFields("gross-total", RuleStatus.Fail, "gross wrong", ["GrossTotal"]),
             RuleResult.ForFields("mandatory-fields", RuleStatus.Fail, "currency missing", ["Currency", "TaxRate"]),
-            new RuleResult(RuleIds.SourceQuote, RuleStatus.Fail, "Rule threw InvalidOperationException: boom"),
+            new RuleResult(RuleIds.SourceQuote, RuleStatus.Fail, RuleSet.InternalErrorReason),
         ];
 
         var report = CheckReport.Checked(invoice, "Invoice A-1 10,00", results);
@@ -526,6 +529,30 @@ public class InvoiceCheckServiceTests
         Assert.Equal(DefaultRules.Create().Rules.Select(r => r.Id), rules.Rules.Select(r => r.Id));
     }
 
+    [Fact]
+    public void TheAppsRuleSetLogsAThrowingRuleThroughTheAppLogger()
+    {
+        var logs = new RuleLogSink();
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureLogging(logging =>
+            {
+                logging.AddProvider(logs);
+                logging.AddFilter<RuleLogSink>(null, LogLevel.Trace);
+            }));
+        var ruleSet = factory.Services.GetRequiredService<RuleSet>();
+
+        // A line item that is null breaks the invoice contract, so the default rules that walk
+        // the line items throw inside the registered instance; nothing is swapped into it.
+        var results = ruleSet.Run(new Invoice([null!]), string.Empty);
+
+        var failedIds = results.Where(r => r.Reason == RuleSet.InternalErrorReason).Select(r => r.RuleId).ToArray();
+        Assert.NotEmpty(failedIds);
+        var errors = logs.Entries.Where(e => e.Category == typeof(RuleSet).FullName && e.Level == LogLevel.Error).ToArray();
+        Assert.NotEmpty(errors);
+        Assert.All(errors, e => Assert.NotNull(e.Exception));
+        Assert.Contains(errors, e => e.Properties.Any(p => p.Key == "RuleId" && p.Value is string id && failedIds.Contains(id)));
+    }
+
     private static string PromptFile() =>
         Path.Combine(RepositoryRoot(), "src", "InvoiceCheck", "Extraction", "Prompts", "extract-invoice.md");
 
@@ -550,5 +577,32 @@ public class InvoiceCheckServiceTests
         public string Description => "Throws, to test the hard gate.";
 
         public RuleResult Check(Invoice invoice, string sourceText) => throw new InvalidOperationException("boom");
+    }
+
+    private sealed record RuleLogEntry(string Category, LogLevel Level, Exception? Exception, IReadOnlyList<KeyValuePair<string, object?>> Properties);
+
+    /// <summary>Captures every log entry of every category with its structured properties.</summary>
+    private sealed class RuleLogSink : ILoggerProvider
+    {
+        private readonly ConcurrentQueue<RuleLogEntry> entries = new();
+
+        public IReadOnlyList<RuleLogEntry> Entries => [.. entries];
+
+        public ILogger CreateLogger(string categoryName) => new Logger(categoryName, entries);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Logger(string category, ConcurrentQueue<RuleLogEntry> entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => true;
+
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                entries.Enqueue(new RuleLogEntry(category, logLevel, exception, [.. state as IReadOnlyList<KeyValuePair<string, object?>> ?? []]));
+        }
     }
 }

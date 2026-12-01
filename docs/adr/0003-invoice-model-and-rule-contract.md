@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #2
 
 See also: `docs/adr/0007-model-proposes-code-decides.md` — amends the result contract with `RuleResult.Fields` (every field path a result concerns).
 
+Amended by: `docs/adr/0015-rule-error-reason.md` — a rule that throws now yields a `Fail` with a fixed reason; the exception type and message are logged, not shown. The reason format quoted under "RuleSet" below is superseded.
+
 ## Context
 
 Extraction and every validation rule need one shared shape for an invoice and one contract for a check. Later rules compare amounts and rates and look up source quotes, so the field types, the representation of missing values, the unit of a tax rate and the run order of rules have to be fixed before the first rule is written.
@@ -18,7 +20,7 @@ Extraction and every validation rule need one shared shape for an invoice and on
 - **RuleSet:**
   - runs every rule exactly once and returns one result per rule, ordered by rule id with `StringComparer.Ordinal`, so the order never depends on culture or registration order;
   - rejects duplicate ids (ordinal, so `a` and `A` are distinct), empty ids and null rules with an `ArgumentException` at construction — a duplicate id would make results ambiguous;
-  - turns a rule that throws into a `Fail` result with that rule's id and a reason naming the exception type (`Rule threw InvalidOperationException: ...`); every `Exception` is caught and the run continues;
+  - turns a rule that throws into a `Fail` result with that rule's id; every `Exception` is caught and the run continues. *Amended by ADR 0015:* the reason was originally built from the exception type and message; it is now the fixed text `The rule could not be completed (internal error).` and the exception is logged instead;
   - turns a result that is `null` or carries another rule's id into a `Fail` for the rule that produced it, so each result is attributable to exactly one rule.
 
 ## Alternatives
