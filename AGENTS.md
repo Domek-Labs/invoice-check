@@ -5,7 +5,7 @@ work-issue:
   pr_base: dev
   commit_format: "conventional"
   syntax_check: "dotnet build --nologo -warnaserror"
-  smoke_test: "dotnet test --nologo && scripts/check-names.sh"
+  smoke_test: "dotnet test --nologo && scripts/check-names.sh && scripts/check-language.sh"
   deploy_command: ""
   linter: "dotnet format --verify-no-changes"
   docs_command: ""
@@ -28,6 +28,8 @@ work-issue:
     - "Synthetic test data only: every invoice in tests is invented; no real invoice, supplier, IBAN or VAT ID of a real business"
     - "The model never has the last word: every extracted value passes a deterministic check in code before it is shown as valid"
     - "English only: UI, code, comments, docs, commit messages"
+    # Pinned stack: see docs/adr/0001-pinned-stack-csharp-dotnet10.md
+    - "C# on .NET 10 only; no other programming language except Razor views, the CSS and JavaScript the UI needs under src/InvoiceCheck/wwwroot, shell scripts under scripts/ and test fixtures; scripts/check-language.sh must pass"
   default_oos:
     - "OCR for scanned invoices without a text layer"
     - "Reading invoices from mailboxes or folders automatically"
@@ -77,6 +79,7 @@ The model proposes, code decides. Nothing the model returns is shown as valid un
 ## Code Style
 
 - C# with nullable reference types enabled, warnings as errors, file-scoped namespaces, records for data.
+- The stack is pinned to C# on .NET 10 (`Directory.Build.props`, `Directory.Build.targets`, `scripts/check-language.sh`); the decision is recorded in `docs/adr/0001-pinned-stack-csharp-dotnet10.md`.
 - One validation rule per class implementing a common interface; rules hold no state.
 - No static access to configuration inside rules; everything they need comes in as parameters.
 - English for all identifiers, comments, UI text and docs.
@@ -88,7 +91,7 @@ The model proposes, code decides. Nothing the model returns is shown as valid un
 - Extraction tests use a fake model client that returns recorded JSON; no test calls a real model.
 - An optional repeatability test (`Category=Live`, skipped by default) runs the same invoice ten times against the configured endpoint and asserts identical validated results.
 - Test invoices are synthetic and live in `tests/InvoiceCheck.Tests/Fixtures`.
-- Done means: build without warnings, all tests green, `scripts/check-names.sh` green.
+- Done means: build without warnings, all tests green, `scripts/check-names.sh` and `scripts/check-language.sh` green.
 
 ## Known Gotchas
 
