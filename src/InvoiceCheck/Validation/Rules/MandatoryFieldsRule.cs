@@ -12,7 +12,9 @@ namespace InvoiceCheck.Validation.Rules;
 /// of the EUR currency names of <see cref="SourceQuoteRule"/> (<c>Euro</c>, <c>Euros</c>, any
 /// case; amendment of 2026-12-01 in docs/adr/0007-model-proposes-code-decides.md). One result: <c>Fail</c> lists every missing field path in a fixed
 /// order, in the reason and in <c>Fields</c>, and names the first one in <c>Field</c>;
-/// <c>Field</c> is null and <c>Fields</c> empty on Pass and NotApplicable.
+/// <c>Field</c> is null and <c>Fields</c> empty on Pass and NotApplicable. A line item without a
+/// quantity is accepted when it has a description and a net amount, and the reason names every
+/// such line (amendment of 2026-12-01 in docs/adr/0006-mandatory-fields-austrian-vat.md).
 /// Decision: docs/adr/0006-mandatory-fields-austrian-vat.md,
 /// docs/adr/0007-model-proposes-code-decides.md (<c>Fields</c>)
 /// </summary>
@@ -83,7 +85,17 @@ public sealed class MandatoryFieldsRule : IValidationRule
             notes.Add("currency missing, treated as EUR");
         }
 
-        var missing = small ? MissingSmall(invoice) : MissingFull(invoice, recipientVatIdRequired);
+        // Lines accepted without a quantity are known only after the line walk; their notes
+        // follow the gross-total and currency notes, in line order.
+        var acceptedWithoutQuantity = new List<int>();
+        var missing = small
+            ? MissingSmall(invoice, acceptedWithoutQuantity)
+            : MissingFull(invoice, recipientVatIdRequired, acceptedWithoutQuantity);
+        foreach (var lineNumber in acceptedWithoutQuantity)
+        {
+            notes.Add($"quantity not printed on line {lineNumber.ToString(CultureInfo.InvariantCulture)}, accepted as a service with description and amount");
+        }
+
         var prefix = $"{(small ? "small invoice" : "full invoice")} ({string.Join("; ", notes)})";
 
         return missing.Count > 0
@@ -97,7 +109,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
         || SourceQuoteRule.IsoOfCurrencyName(currency) == "EUR";
 
     /// <summary>Full invoice, § 11 (1) UStG, in the order of the mapping table in ADR 0006.</summary>
-    private static List<string> MissingFull(Invoice invoice, bool recipientVatIdRequired)
+    private static List<string> MissingFull(Invoice invoice, bool recipientVatIdRequired, List<int> acceptedWithoutQuantity)
     {
         var missing = new List<string>();
         Require(missing, invoice.Supplier.Name, "Supplier.Name");
@@ -112,7 +124,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
 
         Require(missing, invoice.IssueDate, "IssueDate");
         Require(missing, invoice.Number, "Number");
-        RequireLineItems(missing, invoice);
+        RequireLineItems(missing, invoice, acceptedWithoutQuantity);
 
         if (invoice.TaxBreakdown.Count == 0)
         {
@@ -132,13 +144,13 @@ public sealed class MandatoryFieldsRule : IValidationRule
     }
 
     /// <summary>Small invoice, § 11 (6) UStG, in the order of the mapping table in ADR 0006.</summary>
-    private static List<string> MissingSmall(Invoice invoice)
+    private static List<string> MissingSmall(Invoice invoice, List<int> acceptedWithoutQuantity)
     {
         var missing = new List<string>();
         Require(missing, invoice.Supplier.Name, "Supplier.Name");
         Require(missing, invoice.Supplier.Address, "Supplier.Address");
         Require(missing, invoice.IssueDate, "IssueDate");
-        RequireLineItems(missing, invoice);
+        RequireLineItems(missing, invoice, acceptedWithoutQuantity);
 
         var anyRate = invoice.TaxBreakdown.Any(t => t.Rate.HasValue) || invoice.LineItems.Any(l => l.TaxRate.HasValue);
         if (!anyRate)
@@ -150,7 +162,14 @@ public sealed class MandatoryFieldsRule : IValidationRule
         return missing;
     }
 
-    private static void RequireLineItems(List<string> missing, Invoice invoice)
+    /// <summary>
+    /// Every line needs a description. A line without a quantity is accepted when it has a
+    /// description and a net amount (kind and scope of a service, § 11 (1) no. 4 UStG); its
+    /// 1-based number is added to <paramref name="acceptedWithoutQuantity"/>. Code cannot tell
+    /// goods from services, so the acceptance is always named in the reason. Decision:
+    /// docs/adr/0006-mandatory-fields-austrian-vat.md (amendment of 2026-12-01).
+    /// </summary>
+    private static void RequireLineItems(List<string> missing, Invoice invoice, List<int> acceptedWithoutQuantity)
     {
         if (invoice.LineItems.Count == 0)
         {
@@ -161,7 +180,16 @@ public sealed class MandatoryFieldsRule : IValidationRule
         {
             var line = invoice.LineItems[i];
             var path = $"LineItems[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
-            Require(missing, line.Quantity, $"{path}.Quantity");
+            var hasDescription = !string.IsNullOrWhiteSpace(line.Description.Value);
+            if (!line.Quantity.HasValue && hasDescription && line.NetAmount.HasValue)
+            {
+                acceptedWithoutQuantity.Add(i + 1);
+            }
+            else
+            {
+                Require(missing, line.Quantity, $"{path}.Quantity");
+            }
+
             Require(missing, line.Description, $"{path}.Description");
         }
     }
