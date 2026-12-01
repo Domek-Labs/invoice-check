@@ -1,0 +1,2 @@
+# Stored export output is compared byte for byte; never convert its line ends.
+tests/InvoiceCheck.Tests/Fixtures/exports/** -text
