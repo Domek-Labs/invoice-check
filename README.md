@@ -427,3 +427,7 @@ Every decision behind the behaviour above is recorded under `docs/adr/`:
 This repo uses `AGENTS.md` as the standards spec for AI-assisted
 workflows (`/work-issue`, `/create-issue`). Change conventions
 there, not inline in code review.
+
+## License
+
+MIT License, see [`LICENSE`](LICENSE).
