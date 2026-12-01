@@ -112,6 +112,22 @@ The model proposes, code decides: every extracted value must carry a quote from 
 2. the quote does not occur in the text → `quote not found in document`;
 3. the value cannot be derived from the quote → `value does not match its quote`.
 
+A quote must also support exactly its own field. A value that passes the three checks above then goes through these, and the first that fails gives its one reason:
+
+4. the normalised quote is longer than 160 characters → `quote too long (<n> characters, at most 160)`;
+5. no occurrence of the quote lies within 3 lines of the invoice text (lines end at `\r\n`, `\n`, `\r` or a page break `\f`; blank lines count) → `quote spans more than 3 lines`;
+6. two party values of the same kind — the names, the addresses, the VAT IDs or the IBANs of supplier and recipient — have no pair of non-overlapping occurrences, so one printing confirms both → `quote shared with <other path>` for each; the same text printed twice is fine;
+7. a line item's quantity, unit price or net amount has no occurrence on a line of that item's description → `quote not on the line of item <i>`; this applies only when the description itself passed checks 1–5.
+
+Checks 6 and 7 use only occurrences within 3 lines. Check 7 asks only for one shared line between any occurrence of the value's quote and any occurrence of the description's quote. These rules are textual and cannot bind a value to its field with certainty; the following still pass the source-quote rule:
+
+- a value from the right line but the wrong column, or a value cut short (`Sample` from `Sample Supplier Ltd`);
+- a value from another line item, through a 2- or 3-line quote that spans its own line and the other item's line, a short number that matches inside another number on its own line (`1` in `100,00`), or a description quote that occurs on several item lines;
+- a party value of one kind when the other party's value of that kind is missing (check 6 needs both);
+- a misassigned party value whose partner is cut short and also occurs elsewhere, so a non-overlapping pair exists.
+
+Other rules often still make such a report `NotValid` (line-item arithmetic, mandatory fields), but the last two can end in `Valid`. See `docs/adr/0014-quote-scope.md`.
+
 Text and quote are normalised alike by `TextNormalizer` before the comparison: Unicode NFKC, whitespace runs (including line breaks and non-breaking spaces) become one space, dashes and the minus sign become `-`, typographic quotes become straight ones; case is kept. Nothing looser is accepted.
 
 - **Numbers:** every number in the quote is a candidate. German and English formats are both read (`1.234,56`, `1,234.56`, `1 234,56`); a single separator followed by exactly three digits (`1,234`) is read both ways. Currency symbols, codes and `%` around a number are ignored. The current culture is never used.
@@ -121,7 +137,7 @@ Text and quote are normalised alike by `TextNormalizer` before the comparison: U
 
 One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted. The rule runs in the default rule set (see "Checking one invoice").
 
-Decision: `docs/adr/0007-model-proposes-code-decides.md`.
+Decision: `docs/adr/0007-model-proposes-code-decides.md`, `docs/adr/0014-quote-scope.md` (quote scope).
 
 ## Reading PDF invoices
 

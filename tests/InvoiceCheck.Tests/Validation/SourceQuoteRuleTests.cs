@@ -1,5 +1,6 @@
 using System.Globalization;
 using InvoiceCheck.Domain;
+using InvoiceCheck.Tests.Fixtures;
 using InvoiceCheck.Validation;
 using InvoiceCheck.Validation.Rules;
 
@@ -424,5 +425,385 @@ public class SourceQuoteRuleTests
         var invoice = new Invoice([]) { Currency = Str(value, quote) };
 
         Assert.Equal("Currency: value does not match its quote", Check(invoice, quote).Reason);
+    }
+
+    // ---- quote scope (ADR 0014) ----------------------------------------------------------
+
+    private const string Iban = "QZ001234567890123456";
+    private const string IbanPrinted = "QZ00 1234 5678 9012 3456";
+
+    private static Party Named(string value, string quote) => new() { Name = Str(value, quote) };
+
+    private static Party WithIban(string quote) => new() { Iban = Str(Iban, quote) };
+
+    private static Party WithAddress(string value, string quote) => new() { Address = Str(value, quote) };
+
+    /// <summary>Text of <paramref name="length"/> characters: <paramref name="start"/> padded with <c>x</c>.</summary>
+    private static string Padded(string start, int length) => start + new string('x', length - start.Length);
+
+    // Rule 1: length.
+
+    [Fact]
+    public void AQuoteThatIsTheWholeDocumentIsTooLong()
+    {
+        // Review example 5 of #9: the value "Ltd" with the whole invoice text as its quote.
+        var source = string.Join('\n', SampleInvoice.Lines);
+        var length = TextNormalizer.Normalize(source).Length;
+        var invoice = new Invoice([]) { Supplier = Named("Ltd", source) };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal(["Supplier.Name"], result.Fields);
+        Assert.Equal(
+            string.Create(CultureInfo.InvariantCulture, $"Supplier.Name: quote too long ({length} characters, at most 160)"),
+            result.Reason);
+    }
+
+    [Fact]
+    public void A160CharacterQuotePassesAndA161CharacterQuoteFails()
+    {
+        var quote160 = Padded("Invoice INV-7 ", 160);
+        var quote161 = Padded("Invoice INV-7 ", 161);
+
+        var passes = Check(new Invoice([]) { Number = Str("INV-7", quote160) }, quote160);
+        var fails = Check(new Invoice([]) { Number = Str("INV-7", quote161) }, quote161);
+
+        Assert.Equal(RuleStatus.Pass, passes.Status);
+        Assert.Equal("Number: quote too long (161 characters, at most 160)", fails.Reason);
+    }
+
+    [Fact]
+    public void QuoteLengthIsCountedAfterNormalisation()
+    {
+        // 170 raw characters, 160 after the whitespace runs are folded.
+        var quote = "Invoice INV-7" + new string(' ', 11) + Padded(string.Empty, 146);
+        Assert.Equal(170, quote.Length);
+
+        Assert.Equal(RuleStatus.Pass, Check(new Invoice([]) { Number = Str("INV-7", quote) }, quote).Status);
+    }
+
+    // Rule 2: span.
+
+    [Fact]
+    public void AnAddressQuoteOverThreeLinesPasses()
+    {
+        const string source = "Sample Supplier Ltd\n1 Sample Street\nBuilding 2\n1010 Sampletown\nThank you";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("1 Sample Street Building 2 1010 Sampletown", "1 Sample Street\nBuilding 2\n1010 Sampletown"),
+        };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void TheSameAddressTextOverFourLinesFails()
+    {
+        const string source = "Sample Supplier Ltd\n1 Sample Street\nBuilding 2\nFloor 3\n1010 Sampletown\nThank you";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("1 Sample Street Building 2 Floor 3 1010 Sampletown", "1 Sample Street Building 2 Floor 3 1010 Sampletown"),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("Supplier.Address: quote spans more than 3 lines", result.Reason);
+    }
+
+    [Fact]
+    public void ABlankLineCountsTowardsTheSpan()
+    {
+        const string source = "1 Sample Street\n\nBuilding 2\n1010 Sampletown";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("1 Sample Street Building 2 1010 Sampletown", "1 Sample Street Building 2 1010 Sampletown"),
+        };
+
+        Assert.Equal("Supplier.Address: quote spans more than 3 lines", Check(invoice, source).Reason);
+    }
+
+    [Fact]
+    public void OneOccurrenceWithinThreeLinesIsEnough()
+    {
+        // The quote occurs over four lines and again on one line.
+        const string source = "Total\n\n\nEUR 120,00\nTotal EUR 120,00";
+
+        Assert.Equal(RuleStatus.Pass, Gross(120.00m, "Total EUR 120,00", source).Status);
+    }
+
+    // Rule 3: no shared occurrence between fields of the same kind.
+
+    [Fact]
+    public void SupplierAndRecipientIbanFromTheSameOccurrenceBothFail()
+    {
+        // Review example 15 of #9: the supplier's IBAN given as the recipient's IBAN.
+        const string source = "Sample Supplier Ltd\nIBAN " + IbanPrinted + "\nBill to Placeholder Customer Ltd";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithIban("IBAN " + IbanPrinted),
+            Recipient = WithIban("IBAN " + IbanPrinted),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal(["Supplier.Iban", "Recipient.Iban"], result.Fields);
+        Assert.Equal("Supplier.Iban: quote shared with Recipient.Iban; Recipient.Iban: quote shared with Supplier.Iban", result.Reason);
+    }
+
+    [Theory]
+    [InlineData("IBAN " + IbanPrinted, IbanPrinted)]
+    [InlineData(IbanPrinted, "Account IBAN " + IbanPrinted)]
+    public void ADifferentQuotePrefixAroundTheSameIbanStillFails(string supplierQuote, string recipientQuote)
+    {
+        const string source = "Sample Supplier Ltd\nAccount IBAN " + IbanPrinted;
+        var invoice = new Invoice([])
+        {
+            Supplier = WithIban(supplierQuote),
+            Recipient = WithIban(recipientQuote),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(["Supplier.Iban", "Recipient.Iban"], result.Fields);
+        Assert.Equal("Supplier.Iban: quote shared with Recipient.Iban; Recipient.Iban: quote shared with Supplier.Iban", result.Reason);
+    }
+
+    [Fact]
+    public void TheSameIbanPrintedTwicePasses()
+    {
+        const string source = "Pay to IBAN " + IbanPrinted + "\nBill to Placeholder Customer Ltd\nDirect debit from IBAN " + IbanPrinted;
+        var invoice = new Invoice([])
+        {
+            Supplier = WithIban("IBAN " + IbanPrinted),
+            Recipient = WithIban("IBAN " + IbanPrinted),
+        };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Theory]
+    [InlineData("Bill to Placeholder Customer Ltd", "Bill to Placeholder Customer Ltd")]
+    [InlineData("Placeholder Customer Ltd", "Bill to Placeholder Customer Ltd")]
+    public void TheRecipientNameGivenAsTheSupplierNameFailsBothNames(string supplierQuote, string recipientQuote)
+    {
+        // Review example 4 of #9: both names quoted from the one printing of the recipient's name.
+        const string source = "Sample Supplier Ltd\n1 Sample Street, 1010 Sampletown\nBill to Placeholder Customer Ltd";
+        var invoice = new Invoice([])
+        {
+            Supplier = Named("Placeholder Customer Ltd", supplierQuote),
+            Recipient = Named("Placeholder Customer Ltd", recipientQuote),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(["Supplier.Name", "Recipient.Name"], result.Fields);
+        Assert.Equal("Supplier.Name: quote shared with Recipient.Name; Recipient.Name: quote shared with Supplier.Name", result.Reason);
+    }
+
+    [Fact]
+    public void PartyNamesFromTheirOwnLinesPass()
+    {
+        const string source = "Sample Supplier Ltd\nBill to Placeholder Customer Ltd";
+        var invoice = new Invoice([])
+        {
+            Supplier = Named("Sample Supplier Ltd", "Sample Supplier Ltd"),
+            Recipient = Named("Placeholder Customer Ltd", "Bill to Placeholder Customer Ltd"),
+        };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void ValuesOfDifferentKindsMayShareAnOccurrence()
+    {
+        const string source = "Sample Supplier Ltd, 1 Sample Street, 1010 Sampletown";
+        var invoice = new Invoice([])
+        {
+            Supplier = new Party
+            {
+                Name = Str("Sample Supplier Ltd", source),
+                Address = Str("1 Sample Street, 1010 Sampletown", source),
+            },
+        };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, source).Status);
+    }
+
+    [Fact]
+    public void APartnerThatFailedTheLengthRuleStillCountsInTheSharingRule()
+    {
+        // Supplier.Name is quoted from a 170-character line that holds the recipient's name; it
+        // keeps its own first reason, and the recipient's name, quoted from inside that line,
+        // fails as shared.
+        var line = Padded("Bill to Placeholder Customer Ltd ", 170);
+        var invoice = new Invoice([])
+        {
+            Supplier = Named("Placeholder Customer Ltd", line),
+            Recipient = Named("Placeholder Customer Ltd", "Placeholder Customer Ltd"),
+        };
+
+        var result = Check(invoice, "Sample Supplier Ltd\n" + line);
+
+        Assert.Equal(
+            "Supplier.Name: quote too long (170 characters, at most 160); Recipient.Name: quote shared with Supplier.Name",
+            result.Reason);
+    }
+
+    [Fact]
+    public void APartnerWithoutAnOccurrenceWithinThreeLinesSharesNothing()
+    {
+        // Supplier.Address fails the span rule; with no occurrence within three lines it has
+        // nothing the recipient's address could share.
+        const string source = "1 Sample Street\nBuilding 2\nFloor 3\n1010 Sampletown";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress("1 Sample Street Building 2 Floor 3 1010 Sampletown", "1 Sample Street Building 2 Floor 3 1010 Sampletown"),
+            Recipient = WithAddress("Building 2", "Building 2"),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(["Supplier.Address"], result.Fields);
+        Assert.Equal("Supplier.Address: quote spans more than 3 lines", result.Reason);
+    }
+
+    // Rule 4: line items stay on their line.
+
+    private const string ItemTable = "Consulting hours 2 x 50,00 = 100,00\nTravel flat fee 1 x 20,00 = 20,00";
+
+    private static LineItem Item(string description, string descriptionQuote) => new() { Description = Str(description, descriptionQuote) };
+
+    [Fact]
+    public void AQuantityQuotedFromTheAdjacentItemsLineFails()
+    {
+        // Review example 16 of #9: the quantity of item 1 quoted from item 2's line.
+        var item = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00") with
+        {
+            Quantity = Num(1m, "Travel flat fee 1 x 20,00 = 20,00"),
+        };
+
+        var result = Check(new Invoice([item]), ItemTable);
+
+        Assert.Equal(["LineItems[1].Quantity"], result.Fields);
+        Assert.Equal("LineItems[1].Quantity: quote not on the line of item 1", result.Reason);
+    }
+
+    [Fact]
+    public void QuantityUnitPriceAndNetAmountQuotedFromTheirOwnLinePass()
+    {
+        var first = Item("Consulting hours", "Consulting hours") with
+        {
+            Quantity = Num(2m, "2 x 50,00"),
+            UnitPrice = Num(50.00m, "50,00 ="),
+            NetAmount = Num(100.00m, "= 100,00"),
+        };
+        var second = Item("Travel flat fee", "Travel flat fee 1 x 20,00 = 20,00") with
+        {
+            Quantity = Num(1m, "Travel flat fee 1 x 20,00 = 20,00"),
+        };
+
+        Assert.Equal(RuleStatus.Pass, Check(new Invoice([first, second]), ItemTable).Status);
+    }
+
+    [Fact]
+    public void UnitPriceAndNetAmountFromTheAdjacentLineFailWithTheirItemNumber()
+    {
+        var second = Item("Travel flat fee", "Travel flat fee") with
+        {
+            UnitPrice = Num(50.00m, "2 x 50,00"),
+            NetAmount = Num(100.00m, "= 100,00"),
+        };
+
+        var result = Check(new Invoice([new LineItem(), second]), ItemTable);
+
+        Assert.Equal(["LineItems[2].UnitPrice", "LineItems[2].NetAmount"], result.Fields);
+        Assert.Equal(
+            "LineItems[2].UnitPrice: quote not on the line of item 2; LineItems[2].NetAmount: quote not on the line of item 2",
+            result.Reason);
+    }
+
+    [Fact]
+    public void AWrappedDescriptionCountsWithEveryLineItSpans()
+    {
+        const string source = "Consulting hours for the\nplanning workshop 2 x 50,00 = 100,00";
+        var item = Item("Consulting hours for the planning workshop", "Consulting hours for the planning workshop") with
+        {
+            Quantity = Num(2m, "2 x 50,00"),
+        };
+
+        Assert.Equal(RuleStatus.Pass, Check(new Invoice([item]), source).Status);
+    }
+
+    [Fact]
+    public void AnItemWithoutADescriptionIsNotCheckedByTheLineRule()
+    {
+        var item = new LineItem { Quantity = Num(1m, "Travel flat fee 1 x 20,00 = 20,00"), UnitPrice = Num(50.00m, "2 x 50,00") };
+
+        Assert.Equal(RuleStatus.Pass, Check(new Invoice([item]), ItemTable).Status);
+    }
+
+    [Fact]
+    public void AnItemWhoseDescriptionFailedItsOwnCheckIsNotCheckedByTheLineRule()
+    {
+        var notFound = Item("Consulting hours", "Consulting days") with { Quantity = Num(1m, "Travel flat fee 1 x 20,00") };
+        var tooLong = Item("Consulting hours", Padded("Consulting hours ", 161)) with { Quantity = Num(1m, "Travel flat fee 1 x 20,00") };
+
+        var first = Check(new Invoice([notFound]), ItemTable);
+        var second = Check(new Invoice([tooLong]), Padded("Consulting hours ", 161) + "\n" + ItemTable);
+
+        Assert.Equal(["LineItems[1].Description"], first.Fields);
+        Assert.Equal(["LineItems[1].Description"], second.Fields);
+    }
+
+    // Order and one reason per value.
+
+    [Fact]
+    public void AValueFailingTwoNewRulesGetsOnlyTheFirstReason()
+    {
+        // Longer than 160 characters and spread over five lines: rules 1 and 2 both fail.
+        var source = string.Join('\n', Enumerable.Range(1, 5).Select(i => Padded("Line " + i.ToString(CultureInfo.InvariantCulture) + " ", 40)));
+        var invoice = new Invoice([]) { Supplier = Named("Line 1", source) };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(["Supplier.Name"], result.Fields);
+        Assert.Equal("Supplier.Name: quote too long (204 characters, at most 160)", result.Reason);
+    }
+
+    [Fact]
+    public void AValueFailingTheSpanAndTheSharingRuleGetsOnlyTheSpanReason()
+    {
+        const string source = "1 Sample Street\nBuilding 2\nFloor 3\n1010 Sampletown";
+        const string quote = "1 Sample Street Building 2 Floor 3 1010 Sampletown";
+        var invoice = new Invoice([])
+        {
+            Supplier = WithAddress(quote, quote),
+            Recipient = WithAddress(quote, quote),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal("Supplier.Address: quote spans more than 3 lines; Recipient.Address: quote spans more than 3 lines", result.Reason);
+    }
+
+    [Fact]
+    public void ScopeReasonsAreListedInWalkOrderWithTheOtherReasons()
+    {
+        const string source = "Invoice INV-7\nBill to Placeholder Customer Ltd\nTotal EUR 120,00";
+        var invoice = new Invoice([])
+        {
+            Number = Str("INV-7", "Invoice INV-8"),
+            Supplier = Named("Placeholder Customer Ltd", "Bill to Placeholder Customer Ltd"),
+            Recipient = Named("Placeholder Customer Ltd", "Bill to Placeholder Customer Ltd"),
+            GrossTotal = Num(121.00m, "Total EUR 120,00"),
+        };
+
+        var result = Check(invoice, source);
+
+        Assert.Equal(["Number", "Supplier.Name", "Recipient.Name", "GrossTotal"], result.Fields);
+        Assert.Equal("Number", result.Field);
     }
 }
