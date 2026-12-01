@@ -71,6 +71,24 @@ public sealed class SourceQuoteRule : IValidationRule
         ("CHF", "CHF"),
     ];
 
+    // Currency names and the ISO 4217 code each stands for (amendment of 2026-12-01 in ADR 0007).
+    // Matched case-insensitively and as whole words: not preceded or followed by a letter, so
+    // "Eurozone" does not contain "Euro". A plain "Dollar", "Pound" or "Franc" names more than one
+    // currency and is deliberately absent. MandatoryFieldsRule reads the EUR names from here.
+    private static readonly (string Name, string Iso)[] CurrencyNames =
+    [
+        ("Euro", "EUR"),
+        ("Euros", "EUR"),
+        ("US-Dollar", "USD"),
+        ("US Dollar", "USD"),
+        ("US dollars", "USD"),
+        ("Pound sterling", "GBP"),
+        ("Pfund Sterling", "GBP"),
+        ("Swiss franc", "CHF"),
+        ("Swiss francs", "CHF"),
+        ("Schweizer Franken", "CHF"),
+    ];
+
     // A run of digit groups joined by single separators: "1.234,56", "1 234", "19". The separator
     // must sit between two digits. A '-' or '+' directly before the run is its sign unless it
     // follows a letter or digit (as in "INV-12" or "2026-01-15"). [0-9] rather than \d, so only
@@ -280,6 +298,15 @@ public sealed class SourceQuoteRule : IValidationRule
         return builder.ToString();
     }
 
+    /// <summary>
+    /// The ISO 4217 code a currency name stands for (<c>Euro</c> → <c>EUR</c>), compared
+    /// case-insensitively against the whole value, or null when the value is not one of the
+    /// accepted names. Symbols and codes are not names. Decision:
+    /// docs/adr/0007-model-proposes-code-decides.md (amendment of 2026-12-01)
+    /// </summary>
+    internal static string? IsoOfCurrencyName(string value) =>
+        CurrencyNames.FirstOrDefault(n => string.Equals(n.Name, value, StringComparison.OrdinalIgnoreCase)).Iso;
+
     private static bool CurrencyMatches(string value, string quote)
     {
         if (quote.Contains(value, StringComparison.Ordinal))
@@ -287,9 +314,38 @@ public sealed class SourceQuoteRule : IValidationRule
             return true;
         }
 
-        var iso = CurrencyForms.FirstOrDefault(f => string.Equals(f.Printed, value, StringComparison.Ordinal)).Iso;
+        var iso = CurrencyForms.FirstOrDefault(f => string.Equals(f.Printed, value, StringComparison.Ordinal)).Iso
+            ?? IsoOfCurrencyName(value);
         return iso is not null
-            && CurrencyForms.Any(f => f.Iso == iso && quote.Contains(f.Printed, StringComparison.Ordinal));
+            && (CurrencyForms.Any(f => f.Iso == iso && quote.Contains(f.Printed, StringComparison.Ordinal))
+                || CurrencyNames.Any(n => n.Iso == iso && ContainsWholeWord(quote, n.Name)));
+    }
+
+    /// <summary>
+    /// <c>true</c> when <paramref name="word"/> occurs in <paramref name="text"/>, ignoring case,
+    /// with no letter directly before or after it.
+    /// </summary>
+    private static bool ContainsWholeWord(string text, string word)
+    {
+        var start = 0;
+        while (start <= text.Length - word.Length)
+        {
+            var index = text.IndexOf(word, start, StringComparison.OrdinalIgnoreCase);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            var end = index + word.Length;
+            if ((index == 0 || !char.IsLetter(text[index - 1])) && (end == text.Length || !char.IsLetter(text[end])))
+            {
+                return true;
+            }
+
+            start = index + 1;
+        }
+
+        return false;
     }
 
     private static string? PartyKind(string path)

@@ -398,12 +398,38 @@ public class MandatoryFieldsRuleTests
     [InlineData("€")]
     [InlineData("eur")]
     [InlineData(" EUR ")]
+    [InlineData("Euro")]
+    [InlineData("euros")]
+    [InlineData(" EURO ")]
     public void EuroSpellingsAreTreatedAsEur(string currency)
     {
         var result = Check(Full() with { Currency = S(currency) });
 
         Assert.Equal(RuleStatus.Pass, result.Status);
         Assert.DoesNotContain("currency", result.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void EuroNameAppliesTheEurThresholds()
+    {
+        var small = Check(Small() with { Currency = S("Euro"), IssueDate = Extracted<DateOnly?>.Missing });
+        var full = Check(Remove(Full(10_000.01m), "Recipient.VatId") with { Currency = S("Euro") });
+
+        Assert.Equal("small invoice (gross total 120.00): missing: IssueDate.", small.Reason);
+        Assert.Equal(RuleStatus.Fail, full.Status);
+        Assert.Equal(["Recipient.VatId"], full.Fields);
+    }
+
+    [Theory]
+    [InlineData("Eurozone")]
+    [InlineData("Swiss francs")]
+    [InlineData("Dollar")]
+    public void OtherNamesAreNotApplicable(string currency)
+    {
+        var result = Check(Full() with { Currency = S(currency) });
+
+        Assert.Equal(RuleStatus.NotApplicable, result.Status);
+        Assert.Equal($"Thresholds are in EUR; currency {currency} not checked.", result.Reason);
     }
 
     [Fact]

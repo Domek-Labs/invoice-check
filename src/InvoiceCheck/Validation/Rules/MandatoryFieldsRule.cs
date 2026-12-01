@@ -8,7 +8,9 @@ namespace InvoiceCheck.Validation.Rules;
 /// correctness. A gross total above <see cref="SmallInvoiceLimit"/> (or a missing gross total)
 /// is checked against the full-invoice list, otherwise against the small-invoice list; above
 /// <see cref="RecipientVatIdLimit"/> the recipient's VAT ID is required as well. A currency other
-/// than EUR is not applicable. One result: <c>Fail</c> lists every missing field path in a fixed
+/// than EUR is not applicable; EUR is the code <c>EUR</c> (any case), the symbol <c>€</c>, or one
+/// of the EUR currency names of <see cref="SourceQuoteRule"/> (<c>Euro</c>, <c>Euros</c>, any
+/// case; amendment of 2026-12-01 in docs/adr/0007-model-proposes-code-decides.md). One result: <c>Fail</c> lists every missing field path in a fixed
 /// order, in the reason and in <c>Fields</c>, and names the first one in <c>Field</c>;
 /// <c>Field</c> is null and <c>Fields</c> empty on Pass and NotApplicable.
 /// Decision: docs/adr/0006-mandatory-fields-austrian-vat.md,
@@ -90,7 +92,9 @@ public sealed class MandatoryFieldsRule : IValidationRule
     }
 
     private static bool IsEuro(string currency) =>
-        string.Equals(currency, "EUR", StringComparison.OrdinalIgnoreCase) || currency == "€";
+        string.Equals(currency, "EUR", StringComparison.OrdinalIgnoreCase)
+        || currency == "€"
+        || SourceQuoteRule.IsoOfCurrencyName(currency) == "EUR";
 
     /// <summary>Full invoice, § 11 (1) UStG, in the order of the mapping table in ADR 0006.</summary>
     private static List<string> MissingFull(Invoice invoice, bool recipientVatIdRequired)

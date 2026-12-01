@@ -427,6 +427,45 @@ public class SourceQuoteRuleTests
         Assert.Equal("Currency: value does not match its quote", Check(invoice, quote).Reason);
     }
 
+    // Currency names (ADR 0007, amendment of 2026-12-01): whole words, any case.
+    [Theory]
+    [InlineData("EUR", "Prices in euros")]
+    [InlineData("EUR", "PRICES IN EUROS")]
+    [InlineData("EUR", "Amount in Euro")]
+    [InlineData("EUR", "Total (Euros)")]
+    [InlineData("USD", "Amounts in US-Dollar")]
+    [InlineData("USD", "Amounts in US Dollar")]
+    [InlineData("USD", "Amounts in US dollars")]
+    [InlineData("GBP", "Amounts in pound sterling")]
+    [InlineData("GBP", "Betrag in Pfund Sterling")]
+    [InlineData("CHF", "Amount in Swiss franc")]
+    [InlineData("CHF", "Amounts in Swiss francs")]
+    [InlineData("CHF", "Betrag in Schweizer Franken")]
+    [InlineData("Euro", "EUR 10,00")]
+    [InlineData("euro", "€ 10,00")]
+    [InlineData("Swiss francs", "CHF 10.00")]
+    public void CurrencyNameMatchesItsCode(string value, string quote)
+    {
+        var invoice = new Invoice([]) { Currency = Str(value, quote) };
+
+        Assert.Equal(RuleStatus.Pass, Check(invoice, quote).Status);
+    }
+
+    [Theory]
+    [InlineData("EUR", "Eurozone pricing")] // not a whole word
+    [InlineData("EUR", "Prices in Euroland")]
+    [InlineData("USD", "Amounts in Dollar")] // ambiguous name, not in the table
+    [InlineData("GBP", "Amounts in Pound")]
+    [InlineData("CHF", "Amounts in Franc")]
+    [InlineData("USD", "Prices in euros")] // a name of another code
+    [InlineData("Euro", "CHF 10.00")]
+    public void CurrencyNameNotDerivableFromItsQuoteFails(string value, string quote)
+    {
+        var invoice = new Invoice([]) { Currency = Str(value, quote) };
+
+        Assert.Equal("Currency: value does not match its quote", Check(invoice, quote).Reason);
+    }
+
     // ---- quote scope (ADR 0014) ----------------------------------------------------------
 
     private const string Iban = "QZ001234567890123456";
