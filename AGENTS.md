@@ -5,7 +5,8 @@ work-issue:
   pr_base: dev
   commit_format: "conventional"
   syntax_check: "dotnet build --nologo -warnaserror"
-  smoke_test: "dotnet test --nologo && scripts/check-names.sh && scripts/check-language.sh"
+  smoke_test: "scripts/check-names.sh && scripts/check-language.sh && scripts/run-tests.sh"
+  junit_xml_arg: "--junit {path}"
   deploy_command: ""
   linter: "dotnet format --verify-no-changes"
   docs_command: ""
@@ -16,7 +17,7 @@ work-issue:
   test_globs:
     - "tests/**"
   unit_test:
-    command: "dotnet test --nologo"
+    command: "scripts/run-tests.sh"
     paths:
       - "tests/**"
   hard_gates:
@@ -86,7 +87,7 @@ The model proposes, code decides. Nothing the model returns is shown as valid un
 
 ## Test Conventions
 
-- xUnit in `tests/InvoiceCheck.Tests`, run with `dotnet test`.
+- xUnit in `tests/InvoiceCheck.Tests`, run with `scripts/run-tests.sh` (wraps `dotnet test`, writes a JUnit report; see `docs/adr/0002-test-entry-point-and-ci.md`).
 - Every rule has tests for pass, fail and not-applicable.
 - Extraction tests use a fake model client that returns recorded JSON; no test calls a real model.
 - An optional repeatability test (`Category=Live`, skipped by default) runs the same invoice ten times against the configured endpoint and asserts identical validated results.

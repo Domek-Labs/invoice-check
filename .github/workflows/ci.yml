@@ -1,0 +1,28 @@
+# Build, tests and the language check on every pull request to dev and main, and on push to dev.
+# The name check is not run here: its deny-list lives outside the repository by design.
+# Decision: docs/adr/0002-test-entry-point-and-ci.md
+name: ci
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Build
+        run: dotnet build --nologo -warnaserror
+      - name: Tests
+        run: scripts/run-tests.sh --junit "$RUNNER_TEMP/junit.xml"
+      - name: Language check
+        run: scripts/check-language.sh
