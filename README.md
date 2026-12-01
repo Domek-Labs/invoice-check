@@ -89,6 +89,14 @@ One result: `Fail` lists every offending path with its reason (`Supplier.Iban: q
 
 Decision: `docs/adr/0007-model-proposes-code-decides.md`.
 
+## Reading PDF invoices
+
+`PdfTextReader` (`src/InvoiceCheck/Extraction/PdfTextReader.cs`) reads the text of a PDF invoice with the PdfPig library (Apache-2.0). Per page, words are grouped into lines by baseline (within 1.0 point), lines run top to bottom and words left to right separated by one space; lines are joined by `\n` and pages by a single `\f`, with no trailing separator. The same file always gives the same text, independent of culture or machine.
+
+**PDFs need a text layer. Scanned invoices are not supported:** a PDF with fewer than 20 non-whitespace characters raises `NoTextLayerException` (`This PDF has no text layer. Scanned invoices are not supported.`). An empty, corrupt or non-PDF file raises `InvoiceReadException` (`This file could not be read as a PDF.`), and a password-protected PDF raises it with `This PDF is password-protected.`; `NoTextLayerException` is an `InvoiceReadException`. The reader is not yet wired into the UI.
+
+Decision: `docs/adr/0008-pdf-text-reading.md`.
+
 ## Tests
 
 `scripts/run-tests.sh [--junit <path>]` is the single command for running the tests, locally and in CI (see `docs/adr/0002-test-entry-point-and-ci.md`). It runs `dotnet test --nologo` for the solution and:
