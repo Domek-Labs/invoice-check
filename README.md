@@ -148,23 +148,26 @@ A quote must also support exactly its own field. A value that passes the three c
 
 4. the normalised quote is longer than 160 characters → `quote too long (<n> characters, at most 160)`;
 5. no occurrence of the quote lies within 3 lines of the invoice text (lines end at `\r\n`, `\n`, `\r` or a page break `\f`; blank lines count) → `quote spans more than 3 lines`;
-6. two party values of the same kind — the names, the addresses, the VAT IDs or the IBANs of supplier and recipient — have no pair of non-overlapping occurrences, so one printing confirms both → `quote shared with <other path>` for each; this applies only when the other value passed checks 1–3 and has an occurrence within 3 lines; the same text printed twice is fine;
+   - **5a.** for an address (`Supplier.Address`, `Recipient.Address`) only: a part of the value has no occurrence within the 3 lines starting at the first line of the quote → `address part <n> not found near its quote` (see below);
+6. two party values of the same kind — the names, the addresses, the VAT IDs or the IBANs of supplier and recipient — have no pair of non-overlapping occurrences, so one printing confirms both → `quote shared with <other path>` for each; this applies only when the other value passed checks 1–3 and has an occurrence within 3 lines; the same text printed twice is fine; an address that failed check 5a still counts as the other value;
 7. a line item's quantity, unit price or net amount has no occurrence on a line of that item's description → `quote not on the line of item <i>`; this applies only when the description itself passed checks 1–5.
 
-Checks 6 and 7 use only occurrences within 3 lines. Check 7 asks only for one shared line between any occurrence of the value's quote and any occurrence of the description's quote. The limits are constants (`MaxQuoteLength`, `MaxQuoteLines`), not settings, so the same invoice gives the same verdict on every machine.
+**Address parts.** Supplier and recipient are often printed side by side, and the PDF text then joins the two columns line by line, so no single passage holds a whole address. An address value is therefore split into parts at line breaks and `,` (each part trimmed, empty parts dropped). For check 3 the quote must contain the first part; check 5a then asks every further part to occur within the 3 lines that start at the first line of an occurrence of the quote (one within 3 lines; a part may itself span lines there). One such occurrence holding all parts is enough. Otherwise `<n>` is the 1-based position of the first failing part for the first such occurrence in the text. The reason names the position, never the part's text. A value with one part is checked as before; a printed separator other than `,` (`1 Sample Street • 1010 Sampletown`) passes because the parts are searched on their own.
+
+Checks 5a, 6 and 7 use only occurrences within 3 lines. Check 7 asks only for one shared line between any occurrence of the value's quote and any occurrence of the description's quote. The limits are constants (`MaxQuoteLength`, `MaxQuoteLines`), not settings, so the same invoice gives the same verdict on every machine.
 
 **How a quote is compared.** Text and quote are normalised alike by `TextNormalizer`: Unicode NFKC, whitespace runs (including line breaks and non-breaking spaces) become one space, dashes and the minus sign become `-`, typographic quotes become straight ones; case is kept. Nothing looser is accepted.
 
 - **Numbers:** every number in the quote is a candidate. German and English formats are both read (`1.234,56`, `1,234.56`, `1 234,56`); a single separator followed by exactly three digits (`1,234`) is read both ways. Currency symbols, codes and `%` around a number are ignored. The current culture is never used.
 - **Dates:** `d.M.yyyy`, `yyyy-MM-dd` and `d/M/yyyy`.
-- **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches.
+- **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches; an address (`Supplier.Address`, `Recipient.Address`) is matched part by part instead (see Address parts above).
 - **Currency:** see [Currencies](#currencies) below; any currency not in its tables must appear literally.
 
 One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted.
 
 These checks are textual and cannot bind a value to its field with certainty; see [Limits](#limits) for what still passes.
 
-Decisions: [ADR 0007](docs/adr/0007-model-proposes-code-decides.md), [ADR 0014](docs/adr/0014-quote-scope.md) (quote scope and the prompt wording).
+Decisions: [ADR 0007](docs/adr/0007-model-proposes-code-decides.md), [ADR 0014](docs/adr/0014-quote-scope.md) (quote scope, address parts and the prompt wording).
 
 #### Currencies
 
@@ -372,6 +375,7 @@ invoice-check is a careful second pair of eyes, not a guarantee.
   - a value from the right line but the wrong column (the unit price given as the net amount), or a value cut short (`Sample` from `Sample Supplier Ltd`);
   - other values that are wrong in meaning but present in the text: a value quoted from a short passage that belongs to a field of another kind, a total from the wrong total line, or the two parties' values of one kind swapped, each quoted from the other's line;
   - two printings of the same text count as separate, so an IBAN printed twice may confirm both parties;
+  - an address part that also occurs in the other party's column within 3 lines of the quote, when the two addresses are printed side by side (the columns cannot be told apart);
   - a value from another line item, through a 2- or 3-line quote that spans its own line and the other item's line, a short number that matches inside another number on its own line (`1` in `100,00`), or a description quote that occurs on several item lines;
   - a party value of one kind when the other party's value of that kind is missing, or failed checks 1–3, or has no occurrence within 3 lines (check 6 needs a partner that passed checks 1–3 and has such an occurrence);
   - a misassigned party value whose partner is cut short and also occurs elsewhere, so a non-overlapping pair exists.
@@ -399,7 +403,7 @@ Every decision behind the behaviour above is recorded under `docs/adr/`:
 - [ADR 0011](docs/adr/0011-extraction-pipeline.md) — extraction pipeline and report
 - [ADR 0012](docs/adr/0012-upload-and-result-view.md) — upload and result view
 - [ADR 0013](docs/adr/0013-session-settings-and-export.md) — session settings and export
-- [ADR 0014](docs/adr/0014-quote-scope.md) — quote scope, and the prompt wording
+- [ADR 0014](docs/adr/0014-quote-scope.md) — quote scope, address parts, and the prompt wording
 - [ADR 0015](docs/adr/0015-rule-error-reason.md) — a failing rule shows a fixed reason
 - [ADR 0016](docs/adr/0016-base-url-shape.md) — base URL shape
 - [ADR 0017](docs/adr/0017-single-file-packaging.md) — single-file packaging

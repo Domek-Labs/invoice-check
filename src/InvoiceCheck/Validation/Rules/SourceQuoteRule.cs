@@ -14,7 +14,8 @@ namespace InvoiceCheck.Validation.Rules;
 /// or a text value that is empty or whitespace-only, is missing and skipped. Per value, the first
 /// failing check gives its one reason: no usable quote → <see cref="QuoteMissing"/>; quote not in
 /// the normalised source text → <see cref="QuoteNotFound"/>; value not derivable from the quote →
-/// <see cref="ValueMismatch"/> (ADR 0007); then the quote scope rules of ADR 0014: (1) quote
+/// <see cref="ValueMismatch"/> (ADR 0007; for an address value the quote must contain the first
+/// of its parts, see below); then the quote scope rules of ADR 0014: (1) quote
 /// longer than <see cref="MaxQuoteLength"/> characters → <c>quote too long</c>; (2) no
 /// occurrence within <see cref="MaxQuoteLines"/> raw source lines →
 /// <see cref="QuoteSpansTooManyLines"/>; (3) two party values of the same kind (name, address,
@@ -22,6 +23,13 @@ namespace InvoiceCheck.Validation.Rules;
 /// other path; (4) a line item's quantity, unit price or net amount with no occurrence on a line
 /// of its confirmed description → <c>quote not on the line of item</c>. Rules 3 and 4 use only
 /// the occurrences within the line span (<see cref="SourceLines"/>).
+/// Address values (<c>Supplier.Address</c>, <c>Recipient.Address</c>) are matched part by part
+/// (ADR 0014, amendment #41): the raw value is split at line breaks and <c>,</c>, each part
+/// normalised and trimmed, empty parts dropped. After rules 1 and 2 passed, every further part
+/// must occur within <see cref="MaxQuoteLines"/> raw lines from the first line of at least one
+/// admissible quote occurrence; otherwise <c>address part &lt;n&gt; not found near its quote</c>,
+/// <c>n</c> being the first failing part of the first admissible occurrence in text order. Such a
+/// value still counts as a partner in rule 3.
 /// One result: <c>Fail</c> lists every offending path with its reason, in <c>Field</c> (first)
 /// and <c>Fields</c> (all, walk order); otherwise <c>Pass</c> when a value was checked, else
 /// <c>NotApplicable</c>.
@@ -138,6 +146,32 @@ public sealed class SourceQuoteRule : IValidationRule
 
     /// <summary>Reason for a party value whose quote shares every occurrence with <paramref name="otherPath"/> (rule 3).</summary>
     internal static string QuoteSharedWith(string otherPath) => $"quote shared with {otherPath}";
+
+    /// <summary>
+    /// Reason for an address value whose part <paramref name="part"/> (1-based position in the
+    /// value) has no occurrence within <see cref="MaxQuoteLines"/> lines of its quote (ADR 0014,
+    /// amendment #41). Names a position, never the part's text.
+    /// </summary>
+    internal static string AddressPartNotFound(int part) =>
+        string.Create(CultureInfo.InvariantCulture, $"address part {part} not found near its quote");
+
+    /// <summary>
+    /// The parts of an address value: the raw value split at <c>\r\n</c>, <c>\n</c>, <c>\r</c>
+    /// and <c>,</c>, each normalised with <see cref="TextNormalizer"/> (which trims), empty parts
+    /// dropped. Split before normalising, because normalising turns line breaks into spaces. A
+    /// value with no non-empty part yields its whole normalised form as its one part.
+    /// </summary>
+    internal static IReadOnlyList<string> AddressParts(string value)
+    {
+        var parts = value
+            .Split(["\r\n", "\n", "\r", ","], StringSplitOptions.None)
+            .Select(TextNormalizer.Normalize)
+            .Where(p => p.Length > 0)
+            .ToList();
+        return parts.Count > 0 ? parts : [TextNormalizer.Normalize(value)];
+    }
+
+    private static bool IsAddress(string path) => path is "Supplier.Address" or "Recipient.Address";
 
     /// <summary>Reason for a line-item value quoted off the line of item <paramref name="item"/> (rule 4, 1-based).</summary>
     internal static string QuoteNotOnItemLine(string item) => $"quote not on the line of item {item}";
@@ -391,8 +425,13 @@ public sealed class SourceQuoteRule : IValidationRule
                 return;
             }
 
+            IReadOnlyList<string>? parts = value.Value is string address && IsAddress(value.Path)
+                ? AddressParts(address)
+                : null;
             Func<string, bool> matches = value.Value switch
             {
+                string when parts is not null =>
+                    quote => quote.Contains(parts[0], StringComparison.Ordinal),
                 string text when value.Kind == ValueKind.Identifier =>
                     quote => RemoveWhitespace(quote).Contains(RemoveWhitespace(TextNormalizer.Normalize(text)), StringComparison.Ordinal),
                 string text when value.Kind == ValueKind.Currency =>
@@ -404,7 +443,7 @@ public sealed class SourceQuoteRule : IValidationRule
                 _ => throw new InvalidOperationException($"Unsupported value type at {value.Path}."),
             };
 
-            CheckOne(value, matches);
+            CheckOne(value, matches, parts);
         }
 
         public RuleResult Result(string ruleId)
@@ -424,10 +463,11 @@ public sealed class SourceQuoteRule : IValidationRule
                 : new RuleResult(ruleId, RuleStatus.NotApplicable, "no extracted values");
         }
 
-        // ADR 0007 checks first, then rule 1 (length) and rule 2 (line span). A value that
-        // passes the ADR 0007 checks becomes a candidate for rules 3 and 4, also when it failed
-        // rule 1 or 2 (it then keeps that reason but still counts as a partner in rule 3).
-        private void CheckOne(InvoiceValue value, Func<string, bool> matches)
+        // ADR 0007 checks first, then rule 1 (length), rule 2 (line span) and, for an address,
+        // the part check. A value that passes the ADR 0007 checks becomes a candidate for rules
+        // 3 and 4, also when it failed rule 1, rule 2 or the part check (it then keeps that
+        // reason but still counts as a partner in rule 3).
+        private void CheckOne(InvoiceValue value, Func<string, bool> matches, IReadOnlyList<string>? parts)
         {
             _checked++;
             _order.Add(value.Path);
@@ -461,6 +501,37 @@ public sealed class SourceQuoteRule : IValidationRule
             {
                 _reasons[value.Path] = QuoteSpansTooManyLines;
             }
+            else if (parts is { Count: > 1 } && MissingAddressPart(parts, admissible) is { } missing)
+            {
+                _reasons[value.Path] = AddressPartNotFound(missing);
+            }
+        }
+
+        // Part check for an address (ADR 0014, amendment #41). Each admissible occurrence of the
+        // quote is an anchor; its window is the raw lines f .. f + MaxQuoteLines - 1, f being the
+        // anchor's first line. An anchor works when every part after the first has an occurrence
+        // whose first and last raw line lie inside the window. Returns null when at least one
+        // anchor works, otherwise the 1-based position of the first failing part of the first
+        // anchor in text order.
+        private int? MissingAddressPart(IReadOnlyList<string> parts, IReadOnlyList<SourceOccurrence> anchors)
+        {
+            var partOccurrences = parts.Skip(1).Select(lines.Find).ToList();
+            int? firstAnchorMissing = null;
+            foreach (var anchor in anchors)
+            {
+                var first = anchor.FirstLine;
+                var last = anchor.FirstLine + MaxQuoteLines - 1;
+                var failing = partOccurrences.FindIndex(found => !found.Any(o => o.FirstLine >= first && o.LastLine <= last));
+                if (failing < 0)
+                {
+                    return null;
+                }
+
+                // Index 0 of partOccurrences is the value's second part.
+                firstAnchorMissing ??= failing + 2;
+            }
+
+            return firstAnchorMissing;
         }
 
         // Rule 3: two values of the same party kind fail when no pair of non-overlapping

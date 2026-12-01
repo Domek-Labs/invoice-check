@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #27
 
+Amended: 2026-12-01 (#41) — an address value is matched part by part near its quote, so an address printed beside the other party's address can pass. See "Amendment of 2026-12-01: address parts" below.
+
 ## Context
 
 The source-quote rule (ADR 0007) confirms a value when its quote occurs somewhere in the invoice text and the value follows from it. The review of #9 showed what that still lets through. Its falsification examples, by number:
@@ -60,6 +62,7 @@ These rules are textual; they make the quote small, local and owned by one field
 - **A truncated value** (review example 3 of #9): `Sample` taken from `Sample Supplier Ltd` is contained in its quote and passes.
 - **Semantically wrong but textually present values** in general: a value quoted from a short passage that belongs to a different field of another kind (the recipient's postcode as the invoice number), a total taken from the wrong total line, or two fields of the same kind swapped (supplier and recipient IBAN each from the other's line — each quote is its own occurrence, so nothing is shared).
 - **Two printings of the same text** count as separate: an IBAN printed twice may confirm both parties. That is correct when the invoice really names the account twice and a gap when it does not.
+- **An address part from the other party's column** (amendment of 2026-12-01): when the two addresses are printed side by side, a part of one address that also occurs in the other party's column within the window is accepted; text matching cannot tell the columns apart.
 
 - **Values taken from another line item** in three ways that rule 4 accepts, because it asks only for one shared source line between *any* admissible occurrence of the value's quote and *any* admissible occurrence of the Description quote:
   - a 2- or 3-line quote that spans the item's own line and the line of another item; the occurrence shares the item's own line with the description, so the value of the other item passes;
@@ -83,6 +86,26 @@ Textual quote matching cannot bind a value to its field with certainty. Determin
 - Prompt rule 5 is changed, not added to: each party's values are quoted from where they are printed for that party — the supplier's block or the supplier's footer, the recipient's block — never from the other party's block; a VAT ID or IBAN often stands in the footer rather than in the address block. The old wording ("from the supplier's block") pushed the model to quote a footer identifier from somewhere it is not printed.
 
 No rule, threshold, schema or report changes. `ExtractionPromptTests` pins the new sentences and that the old rule 5 sentence is gone. Whether a real model follows the wording is measured by the live repeatability test (ADR 0018), not by unit tests.
+
+## Amendment of 2026-12-01: address parts (#41)
+
+**Context.** Many invoices print the supplier's and the recipient's address side by side. PDF text extraction joins the two columns line by line, so each address is spread over several raw lines with the other party's text in between (`1 Sample Street 2 Example Road` / `1010 Sampletown 1020 Exampleville` / `Sampleland Exampleland`). No contiguous passage then holds `1 Sample Street, 1010 Sampletown, Sampleland`, the model quotes one line, and the value failed with `value does not match its quote` on a correct invoice. The same happened when the printed separator differs from the one in the value (`1 Sample Street • 1010 Sampletown` against `1 Sample Street, 1010 Sampletown`).
+
+**Decision.** `Supplier.Address` and `Recipient.Address` are matched part by part; every other path is unchanged.
+
+1. **Parts.** The raw value is split at `\r\n`, `\n`, `\r` and `,`, then each piece is normalised with `TextNormalizer` (which trims) and empty pieces are dropped. The split comes first because normalising turns line breaks into spaces. A value with one part behaves exactly as before.
+2. **Quote.** The quote must still occur in the source text (`quote not found in document`) and must contain the **first part** (otherwise `value does not match its quote`). For the two address paths this replaces the ADR 0007 check "value derivable from the quote"; rules 1 and 2 then apply to the quote unchanged.
+3. **Anchors and window.** Every admissible occurrence of the quote (rule 2) is an anchor. For an anchor whose first raw line is `f`, the window is raw lines `f` to `f + MaxQuoteLines − 1` (3 lines, the same constant). A part after the first is found when it has an occurrence in the normalised source text whose first **and** last raw line lie inside the window; it may itself span lines inside the window. The value passes when at least one anchor finds every part.
+4. **Reason.** When no anchor works, the value fails with `address part <n> not found near its quote`. `<n>` is the 1-based position in the value of the **first failing part of the first admissible anchor in text order**: anchors on lines 1 and 6, the first lacking part 3 and the second lacking part 2, give `address part 3`. The reason names a position, never the part's text (ADR 0005 convention, above).
+5. **Order.** The part check runs after the ADR 0007 checks and after rules 1 and 2, only when those passed. A value that fails it keeps that reason and, like a value that failed rule 1 or 2, still counts as a partner in rule 3 with its admissible occurrences.
+
+**Why a window.** It keeps a part from being taken from an unrelated block further down the page — the other party's town in the footer, a branch address — while still covering an address block of three lines whose parts are interleaved with the other column. Using the same constant as rule 2 means a part is accepted only where a 3-line quote of the whole block would have been.
+
+**Remaining limit.** A part that also occurs in the other party's column inside the window is accepted (see "What still passes"); telling the columns apart needs layout positions, which this check does not have.
+
+**Alternatives.** Searching the parts anywhere in the document (no locality at all; any town on the page would confirm). Requiring each part on consecutive lines after the quote (breaks addresses whose lines hold other text in between, the case this amendment exists for). Asking the model for a multi-line quote of the joined columns (the passage holds the other party's address and would fail rule 3 or 1). Reporting the first part missing from every window (with anchors lacking different parts no such part exists, so the reason would have no position).
+
+**Consequences.** An address printed beside the other party's address passes when each of its parts lies within 3 lines of the quoted first line; a part printed further away fails with its position. `SourceQuoteRule` and the README describe the step.
 
 ## Alternatives
 
