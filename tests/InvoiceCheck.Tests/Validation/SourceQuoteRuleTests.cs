@@ -547,6 +547,88 @@ public class SourceQuoteRuleTests
         Assert.Equal(RuleStatus.Pass, Check(new Invoice([]) { Number = Str("INV-7", quote) }, quote).Status);
     }
 
+    // Rule 1 before the value match for numbers, money and dates (ADR 0014, amendment of
+    // 2026-12-01, length before match).
+
+    [Fact]
+    public void AMoneyValueWhoseTooLongQuoteDoesNotContainItGetsTheTooLongReason()
+    {
+        // The quote holds 120,00, not 99,00: before the amendment this was a value mismatch.
+        var quote = Padded("Total EUR 120,00 ", 161);
+
+        var result = Gross(99.00m, quote, "Placeholder Ltd\n" + quote);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal(["GrossTotal"], result.Fields);
+        Assert.Equal("GrossTotal: quote too long (161 characters, at most 160)", result.Reason);
+    }
+
+    [Fact]
+    public void ADateValueWhoseTooLongQuoteDoesNotContainItGetsTheTooLongReason()
+    {
+        var quote = Padded("dated 15.01.2026 ", 161);
+        var invoice = new Invoice([]) { IssueDate = new Extracted<DateOnly?>(new DateOnly(2026, 2, 1), quote) };
+
+        var result = Check(invoice, quote);
+
+        Assert.Equal("IssueDate: quote too long (161 characters, at most 160)", result.Reason);
+    }
+
+    [Fact]
+    public void AQuoteMissingOrNotFoundKeepsItsReasonAheadOfTheLengthCheck()
+    {
+        var quote = Padded("Total EUR 120,00 ", 161);
+
+        Assert.Equal("GrossTotal: quote not found in document", Gross(99.00m, quote, "Placeholder Ltd").Reason);
+        Assert.Equal("GrossTotal: quote missing", Gross(99.00m, "   ", "Placeholder Ltd").Reason);
+    }
+
+    [Fact]
+    public void ALongQuoteOfThousandsOfDigitGroupsIsRejectedQuickly()
+    {
+        // 5,000 space-separated 3-digit groups, placed in the source text so the quote is found
+        // and reaches the length check; it is rejected without reading a number from it.
+        var quote = string.Join(' ', Enumerable.Range(0, 5000).Select(i => (100 + (i % 900)).ToString(CultureInfo.InvariantCulture)));
+        var source = "Placeholder Ltd\n" + quote + "\nThank you";
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var result = Gross(120.00m, quote, source);
+        watch.Stop();
+
+        Assert.Equal(
+            string.Create(CultureInfo.InvariantCulture, $"GrossTotal: quote too long ({quote.Length} characters, at most 160)"),
+            result.Reason);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1), $"took {watch.Elapsed}");
+    }
+
+    [Fact]
+    public void NumbersInJoinsAtMostTheBoundOfSpaceSeparatedGroups()
+    {
+        Assert.Equal(6, SourceQuoteRule.MaxJoinedGroups);
+
+        // Seven space-separated groups: every reading of six or fewer joined groups is there,
+        // the reading that joins all seven is not.
+        var numbers = SourceQuoteRule.NumbersIn("1 234 567 890 123 456 789");
+
+        Assert.Contains(1234567890123456m, numbers);
+        Assert.Contains(234567890123456789m, numbers);
+        Assert.DoesNotContain(1234567890123456789m, numbers);
+        Assert.All(numbers, n => Assert.True(n < 1_000_000_000_000_000_000m, $"{n} joins more than six groups"));
+    }
+
+    [Fact]
+    public void NumbersInStillReadsSpaceGroupedAmountsWithTheirDecimalGroup()
+    {
+        Assert.Contains(1234.56m, SourceQuoteRule.NumbersIn("Total 1 234,56"));
+        Assert.Contains(12345678.90m, SourceQuoteRule.NumbersIn("Total 12 345 678,90"));
+        Assert.Contains(1234567890123456.78m, SourceQuoteRule.NumbersIn("1 234 567 890 123 456,78"));
+
+        // A run that joins neighbouring numbers still yields each of them.
+        var joined = SourceQuoteRule.NumbersIn("2 10,00");
+        Assert.Contains(2m, joined);
+        Assert.Contains(10.00m, joined);
+    }
+
     // Rule 2: span.
 
     [Fact]

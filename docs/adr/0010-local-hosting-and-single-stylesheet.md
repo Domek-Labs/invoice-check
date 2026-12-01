@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #10
 
 Amended by: `docs/adr/0017-single-file-packaging.md` (#13): `app.css` is embedded in the assembly and served through `ManifestEmbeddedFileProvider`, not from `wwwroot/` on disk; the path `/css/app.css` and the one-stylesheet rule are unchanged.
 
+Amended: 2026-12-01 (#53) — only the `Host` names `127.0.0.1` and `localhost` are accepted. See "Amendment of 2026-12-01: allowed hosts (#53)" below.
+
 ## Context
 
 The user starts one program and works in a browser tab. There is no terminal to read and no port to remember, and two copies of the program may run at once. The app holds invoices and, once configured, an API key, so it must not be reachable from other machines. The UI will grow page by page (upload and results, settings). Its look must stay consistent and must be changeable in one place, so it cannot be spread over inline styles, page-level style blocks and further stylesheets.
@@ -104,3 +106,13 @@ This issue adds no JavaScript, no C# that writes markup attributes and no SVG. A
 - Tests must not rely on a port: use `WebApplicationFactory`, or its Kestrel mode, which binds through the same code.
 - New pages inherit the layout and the stylesheet. A page that needs a new colour or size adds a token in both schemes and uses it through `var(--...)`.
 - The `INVOICECHECK_NO_BROWSER` variable is the documented way to run the program headless (servers, CI, scripts).
+
+## Amendment of 2026-12-01: allowed hosts (#53)
+
+**Context.** The app binds to the loopback interface only, but `appsettings.json` shipped `"AllowedHosts": "*"`, so it answered a request with any `Host` header. A web page open in the same browser can point its own host name at `127.0.0.1` (DNS rebinding) and, once it has found the port, make same-origin requests to the app: load the Settings page, read its antiforgery token and post a new model endpoint, so the next invoice text would go to a server of its choosing.
+
+**Decision.** `src/InvoiceCheck/appsettings.json` sets `"AllowedHosts": "127.0.0.1;localhost"`. `WebApplication.CreateBuilder` adds ASP.NET Core host filtering, which reads this setting: a request whose `Host` is neither name (any port) gets HTTP 400 before routing, so no page or handler runs. `127.0.0.1` is the name of the URL the app opens in the browser (`LocalHosting.ListenUrl`); `localhost` is allowed because a user may type it by hand. The setting names no machine and is the same on every system. As every setting in `appsettings.json`, it can be changed next to the executable; widening it to `*` brings the gap back.
+
+**Proof.** `tests/InvoiceCheck.Tests/Ui/SettingsTests.cs` runs the app on a copy of the shipped `appsettings.json` and sets nothing about hosts itself: `GET /` with `Host: 127.0.0.1:<port>`, `localhost:<port>` and both names without a port returns 200; `GET /` and `POST /Settings` with `Host: attacker.example` return 400 — the POST carries a valid antiforgery token fetched through an allowed host — and afterwards the session override is unset and the page still shows the configured endpoint.
+
+**Alternatives.** Checking the `Origin` or `Referer` header in each handler: more code per page, and a GET that leaks data would still be served. A random secret in the launch URL: a user who types the address by hand would be locked out, and the secret would sit in the browser history. Accepting `[::1]` as well: the app does not bind IPv6, so the name never reaches it.
