@@ -13,10 +13,12 @@ namespace InvoiceCheck.Application;
 /// represented by <c>values</c>, which lists every field path with its value and quote.
 /// <code>
 /// {"status","unreadableReason","sourceText",
-///  "results":[{"ruleId","status","reason","field","fields":[]}],
+///  "results":[{"ruleId","status","reason","field","fields":[],"unplaced":[]}],
 ///  "values":[{"path","value","sourceQuote","status","reasons":[]}]}
 /// </code>
-/// Decision: docs/adr/0011-extraction-pipeline.md
+/// <c>unplaced</c> is written on every result, empty when the rule reports no unplaced path.
+/// Decision: docs/adr/0011-extraction-pipeline.md,
+/// docs/adr/0013-session-settings-and-export.md (amendment of 2026-12-01: <c>unplaced</c>)
 /// </summary>
 public static class CheckReportJson
 {
@@ -62,6 +64,7 @@ public static class CheckReportJson
         writer.WriteString("reason", result.Reason);
         writer.WriteString("field", result.Field);
         WriteStrings(writer, "fields", result.Fields);
+        WriteStrings(writer, "unplaced", result.Unplaced);
         writer.WriteEndObject();
     }
 

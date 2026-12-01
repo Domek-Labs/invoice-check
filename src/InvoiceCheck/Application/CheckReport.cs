@@ -8,7 +8,11 @@ namespace InvoiceCheck.Application;
 /// <summary>Overall verdict of a checked invoice.</summary>
 public enum ReportStatus
 {
-    /// <summary>No rule failed and every present value was positively checked.</summary>
+    /// <summary>
+    /// No rule failed and every present value is <c>Pass</c> or <c>Unplaced</c>; none is
+    /// <c>Unchecked</c>. An <c>Unplaced</c> value passed the quote and arithmetic checks, only its
+    /// line was not confirmed (docs/adr/0011-extraction-pipeline.md, amendment of 2026-12-01).
+    /// </summary>
     Valid,
 
     /// <summary>A rule failed, or a value failed or could not be checked.</summary>
@@ -32,6 +36,12 @@ public enum ValueStatus
 
     /// <summary>The source-quote check did not run to a verdict, so the value cannot be confirmed.</summary>
     Unchecked,
+
+    /// <summary>
+    /// The quote was found and the value matches it, but code could not confirm that it is
+    /// printed on the line of its item (ADR 0014 rule 4); no rule failed the value.
+    /// </summary>
+    Unplaced,
 }
 
 /// <summary>The verdict for one extracted value, in the walk order of <see cref="InvoiceValues"/>.</summary>
@@ -42,7 +52,7 @@ public enum ValueStatus
 /// extracted; <c>null</c> when there is none.
 /// </param>
 /// <param name="SourceQuote">The quote the model gave, or <c>null</c>.</param>
-/// <param name="Status">Pass, fail, missing or unchecked.</param>
+/// <param name="Status">Pass, fail, missing, unchecked or unplaced.</param>
 /// <param name="Reasons">Why the value is not <c>Pass</c>, in rule-set order; empty for pass and missing.</param>
 public sealed record ValueVerdict(string Path, string? Value, string? SourceQuote, ValueStatus Status, IReadOnlyList<string> Reasons);
 
@@ -100,9 +110,11 @@ public sealed record CheckReport
 
     /// <summary>
     /// A report for a checked invoice. Report status: any <c>Fail</c> result, or any value with
-    /// status <c>Fail</c> or <c>Unchecked</c> → <c>NotValid</c>; otherwise <c>Valid</c>.
-    /// <c>NotApplicable</c> results and missing values do not fail a report by themselves (the
-    /// mandatory-fields rule decides which values are required).
+    /// status <c>Fail</c> or <c>Unchecked</c> → <c>NotValid</c>; otherwise <c>Valid</c>, so every
+    /// present value is <c>Pass</c> or <c>Unplaced</c>.
+    /// <c>NotApplicable</c> results, missing values and unplaced values do not fail a report by
+    /// themselves (the mandatory-fields rule decides which values are required).
+    /// Decision: docs/adr/0011-extraction-pipeline.md (amendment of 2026-12-01: <c>Unplaced</c>)
     /// </summary>
     public static CheckReport Checked(Invoice invoice, string sourceText, IReadOnlyList<RuleResult> results)
     {
@@ -125,12 +137,15 @@ public sealed record CheckReport
 
     /// <summary>
     /// The verdict for one value. Hard gate: nothing is <c>Pass</c> that no rule positively
-    /// checked. The four steps run in this order and the first that applies wins:
+    /// checked. The five steps run in this order and the first that applies wins:
     /// <list type="number">
     /// <item><c>Missing</c> — the value is null, or text that is empty or whitespace-only
     /// (<see cref="InvoiceValue.IsMissing"/>, the values the source-quote rule skips).</item>
     /// <item><c>Fail</c> — a <c>Fail</c> result names the path in <c>Field</c> or <c>Fields</c>;
     /// <c>Reasons</c> holds those results' reasons.</item>
+    /// <item><c>Unplaced</c> — the <c>source-quote</c> result lists the path in
+    /// <see cref="RuleResult.Unplaced"/>, whatever that result's status; <c>Reasons</c> is exactly
+    /// <c>source-quote: quote not on the line of item &lt;i&gt;</c>.</item>
     /// <item><c>Unchecked</c> — the <c>source-quote</c> result is neither <c>Pass</c> nor a
     /// <c>Fail</c> that names fields (it threw, returned nothing, is not applicable or is absent);
     /// <c>Reasons</c> names that result.</item>
@@ -155,8 +170,15 @@ public sealed record CheckReport
             return new ValueVerdict(value.Path, shown, value.SourceQuote, ValueStatus.Fail, failures);
         }
 
-        // 3. Unchecked
+        // 3. Unplaced: reads only the Unplaced list, not the source-quote status.
         var sourceQuote = results.FirstOrDefault(r => string.Equals(r.RuleId, RuleIds.SourceQuote, StringComparison.Ordinal));
+        if (sourceQuote is not null && sourceQuote.Unplaced.Contains(value.Path, StringComparer.Ordinal))
+        {
+            var reason = $"{RuleIds.SourceQuote}: {SourceQuoteRule.UnplacedReason(value.Path)}";
+            return new ValueVerdict(value.Path, shown, value.SourceQuote, ValueStatus.Unplaced, [reason]);
+        }
+
+        // 4. Unchecked
         if (!SourceQuoteConfirms(sourceQuote))
         {
             var reason = sourceQuote is null
@@ -165,7 +187,7 @@ public sealed record CheckReport
             return new ValueVerdict(value.Path, shown, value.SourceQuote, ValueStatus.Unchecked, [reason]);
         }
 
-        // 4. Pass
+        // 5. Pass
         return new ValueVerdict(value.Path, shown, value.SourceQuote, ValueStatus.Pass, []);
     }
 

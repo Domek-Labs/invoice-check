@@ -24,8 +24,9 @@ namespace InvoiceCheck.Validation.Rules;
 /// of its confirmed description → <c>quote not on the line of item</c>; an occurrence on the raw
 /// line directly after the last line of an admissible description occurrence also counts, unless
 /// that line holds an admissible occurrence of another item's description (ADR 0014, amendment
-/// of 2026-12-01, description above its numbers). Rules 3 and 4 use only the occurrences within
-/// the line span (<see cref="SourceLines"/>).
+/// of 2026-12-01, description above its numbers). Rule 4 does not fail: its paths are reported
+/// as unplaced in <see cref="RuleResult.Unplaced"/> (ADR 0014, amendment of 2026-12-01, unplaced
+/// values). Rules 3 and 4 use only the occurrences within the line span (<see cref="SourceLines"/>).
 /// Address values (<c>Supplier.Address</c>, <c>Recipient.Address</c>) are matched part by part
 /// (ADR 0014, amendment #41): the raw value is split at line breaks and <c>,</c>, each part
 /// normalised and trimmed, empty parts dropped. After rules 1 and 2 passed, every further part
@@ -35,7 +36,9 @@ namespace InvoiceCheck.Validation.Rules;
 /// value still counts as a partner in rule 3.
 /// One result: <c>Fail</c> lists every offending path with its reason, in <c>Field</c> (first)
 /// and <c>Fields</c> (all, walk order); otherwise <c>Pass</c> when a value was checked, else
-/// <c>NotApplicable</c>.
+/// <c>NotApplicable</c>. Unplaced paths are in <c>Unplaced</c> (walk order) and appended to the
+/// reason as <c>unplaced: &lt;path&gt; (quote not on the line of item &lt;i&gt;)</c>, after the
+/// failing paths of a <c>Fail</c> and after the checked-values sentence of a <c>Pass</c>.
 /// The walk is <see cref="InvoiceValues.Walk"/>, shared with the check report.
 /// Decision: docs/adr/0007-model-proposes-code-decides.md,
 /// docs/adr/0011-extraction-pipeline.md (shared walk), docs/adr/0014-quote-scope.md (quote scope)
@@ -178,6 +181,17 @@ public sealed class SourceQuoteRule : IValidationRule
 
     /// <summary>Reason for a line-item value quoted off the line of item <paramref name="item"/> (rule 4, 1-based).</summary>
     internal static string QuoteNotOnItemLine(string item) => $"quote not on the line of item {item}";
+
+    /// <summary>
+    /// The reason for an unplaced path: <see cref="QuoteNotOnItemLine"/> with the item number of a
+    /// <c>LineItems[i].Field</c> path. Rule 4 reports only such paths; any other path gets
+    /// <c>quote not on the line of its item</c>.
+    /// </summary>
+    internal static string UnplacedReason(string path)
+    {
+        var (item, _) = LineItemField(path);
+        return item is null ? "quote not on the line of its item" : QuoteNotOnItemLine(item);
+    }
 
     /// <summary>The 1-based item index and field name of a <c>LineItems[i].Field</c> path, or nulls.</summary>
     private static (string? Item, string? Field) LineItemField(string path)
@@ -415,6 +429,7 @@ public sealed class SourceQuoteRule : IValidationRule
     {
         private readonly List<string> _order = [];
         private readonly Dictionary<string, string> _reasons = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _unplaced = new(StringComparer.Ordinal);
         private readonly List<Candidate> _candidates = [];
         private int _checked;
 
@@ -455,15 +470,26 @@ public sealed class SourceQuoteRule : IValidationRule
             ApplyLineItemLocality();
 
             var paths = _order.Where(_reasons.ContainsKey).ToList();
+            var unplaced = _order.Where(_unplaced.ContainsKey).ToList();
+            var unplacedEntries = unplaced.Select(p => $"unplaced: {p} ({_unplaced[p]})");
             if (paths.Count > 0)
             {
-                var offences = paths.Select(p => $"{p}: {_reasons[p]}");
-                return RuleResult.ForFields(ruleId, RuleStatus.Fail, string.Join("; ", offences), paths);
+                var offences = paths.Select(p => $"{p}: {_reasons[p]}").Concat(unplacedEntries);
+                var failed = RuleResult.ForFields(ruleId, RuleStatus.Fail, string.Join("; ", offences), paths);
+
+                // Left at the shared empty default when nothing is unplaced, so record equality holds.
+                return unplaced.Count == 0 ? failed : failed with { Unplaced = unplaced };
             }
 
-            return _checked > 0
-                ? new RuleResult(ruleId, RuleStatus.Pass, $"{Amounts.Count(_checked, "value")} checked; every quote found in the document and matching its value.")
-                : new RuleResult(ruleId, RuleStatus.NotApplicable, "no extracted values");
+            if (_checked == 0)
+            {
+                return new RuleResult(ruleId, RuleStatus.NotApplicable, "no extracted values");
+            }
+
+            var summary = $"{Amounts.Count(_checked, "value")} checked; every quote found in the document and matching its value";
+            return unplaced.Count == 0
+                ? new RuleResult(ruleId, RuleStatus.Pass, summary + ".")
+                : new RuleResult(ruleId, RuleStatus.Pass, string.Join("; ", unplacedEntries.Prepend(summary)) + ".") { Unplaced = unplaced };
         }
 
         // ADR 0007 checks first, then rule 1 (length), rule 2 (line span) and, for an address,
@@ -575,7 +601,8 @@ public sealed class SourceQuoteRule : IValidationRule
         // occurrence sharing a raw line with an admissible occurrence of the item's Description,
         // or lying on the raw line directly after the last line of such a Description occurrence
         // when that line holds no admissible occurrence of another item's Description (ADR 0014,
-        // amendment of 2026-12-01). One line only: two lines down still fails. Applies only when
+        // amendment of 2026-12-01). One line only: two lines down is reported as unplaced (ADR 0014,
+        // amendment of 2026-12-01, unplaced values), not confirmed. Applies only when
         // the Description passed ADR 0007 and rules 1 and 2. Every Description that passed
         // ADR 0007 counts as another item's Description, whatever its own later reason, so a
         // doubtful description still blocks the line below it.
@@ -613,7 +640,9 @@ public sealed class SourceQuoteRule : IValidationRule
                     description.Admissible.Any(d => IsOnTheFreeLineBelow(o, d, item!, allDescriptions)));
                 if (!onItsLine && !onTheLineBelow)
                 {
-                    _reasons[candidate.Value.Path] = QuoteNotOnItemLine(item!);
+                    // Rule 4 does not fail: the value is reported as unplaced (ADR 0014,
+                    // amendment of 2026-12-01, unplaced values).
+                    _unplaced[candidate.Value.Path] = UnplacedReason(candidate.Value.Path);
                 }
             }
         }

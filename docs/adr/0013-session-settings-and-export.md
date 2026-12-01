@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #12
 
 Amended by: `docs/adr/0016-base-url-shape.md` (#30): the form also rejects a base URL with a query or fragment; the saving rule below is kept, and a kept configured URL with a query fails at call time.
 
+Amended: 2026-12-01 (#49) — the downloads carry the status `Unplaced` and an `unplaced` array per rule result. See "Amendment of 2026-12-01: unplaced values in the downloads" below.
+
 ## Context
 
 The model endpoint is set by configuration only (ADR 0009). The user must see which endpoint is in use and be able to point the tool at another one without editing files, and the checked values must be usable outside the tool. Four things have to be decided: how a change made in the UI reaches the next model call and how it is undone, how the API key is handled on a page that edits it, what the two download formats look like byte for byte, and how a CSV opened in a spreadsheet tool is kept from running cell content as a formula.
@@ -78,3 +80,9 @@ Alternatives: `;` as separator with the culture's decimal comma (ties the file t
 - The JSON download is byte-identical to the report's definition of equality (ADR 0011), so two downloads of the same check can be compared with `cmp`.
 - The CSV opens in spreadsheet tools with the right encoding and columns in any locale; a text cell that looks like a formula shows a leading `'`.
 - New styling (form fields, field errors, success message, button rows) is in `wwwroot/css/app.css` with tokens only (ADR 0010).
+
+## Amendment of 2026-12-01: unplaced values in the downloads (#49)
+
+**Decision.** The JSON download writes a value with status `Unplaced` as `"status":"Unplaced"` and gives every rule result a new array `"unplaced"` after `"fields"`, empty when the rule reports no unplaced path (ADR 0003 and ADR 0011, amendments of 2026-12-01). The CSV `status` column shows the label `Line not confirmed` from `StatusPresentation`; the `reason` column holds `source-quote: quote not on the line of item <i>`.
+
+**Consequences.** A JSON consumer that reads rule results by property order sees one more property; JSON downloads of the same check stay byte-identical to each other.

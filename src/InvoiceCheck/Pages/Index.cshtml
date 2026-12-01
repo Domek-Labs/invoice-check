@@ -5,12 +5,14 @@
 @using InvoiceCheck.Web
 @{
     ViewData["Title"] = "Start";
-    // Labels and classes come from the one status mapping (docs/adr/0012-upload-and-result-view.md).
+    // Labels and classes come from the one status mapping (docs/adr/0012-upload-and-result-view.md;
+    // the Line not confirmed entry: amendment of 2026-12-01).
     (StatusDisplay Status, string Meaning)[] legend =
     [
         (StatusPresentation.For(ValueStatus.Pass), "The value was checked against the invoice text and holds."),
         (StatusPresentation.For(ValueStatus.Fail), "A rule checked the value and it does not hold."),
         (StatusPresentation.For(ValueStatus.Unchecked), "The value could not be confirmed against the invoice text. Treat it as unverified."),
+        (StatusPresentation.For(ValueStatus.Unplaced), "The quote was found and matches, but it is not printed on the line of its item. Check that the number belongs to this item."),
         (StatusPresentation.For(ValueStatus.Missing), "The invoice states no value for this field."),
         (StatusPresentation.For(RuleStatus.NotApplicable), "The rule could not be applied to this invoice."),
     ];

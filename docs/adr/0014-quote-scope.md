@@ -6,6 +6,8 @@ Amended: 2026-12-01 (#41) — an address value is matched part by part near its 
 
 Amended: 2026-12-01 (#43) — rule 4 also accepts numbers on the line directly after the description, unless that line holds another extracted item's description; a quote from the line of an item that was not extracted can then pass. See "Amendment of 2026-12-01: description above its numbers (#43)" below.
 
+Amended: 2026-12-01 (#49) — a line-item value whose quote is found and matches but is not on its item's line is reported as unplaced, not failed. See "Amendment of 2026-12-01: unplaced values (#49)" below.
+
 ## Context
 
 The source-quote rule (ADR 0007) confirms a value when its quote occurs somewhere in the invoice text and the value follows from it. The review of #9 showed what that still lets through. Its falsification examples, by number:
@@ -155,3 +157,24 @@ One line only. Numbers two lines down still fail, and a blank line in between co
 
 **Consequences.** `SourceQuoteRule` rule 4 and the README describe the step. Review example 16 still fails, both in `SourceQuoteRuleTests` (with item 2 extracted) and in the pipeline test with the shared sample.
 
+
+## Amendment of 2026-12-01: unplaced values (#49)
+
+**Context.** Rule 4 failed a line item's quantity, unit price or net amount whose quote is found in the document and matches the value, but is not printed on the line of the item's description (or the line directly below it). Some layouts put these numbers further away: a short code line between the description and its numbers, or a single-item invoice where the model quotes the net amount from the totals block because the same figure is printed there. The value is correct, the quote is real, and the arithmetic rules (`line-item-amount`, `net-total`) still check the number; failing the whole invoice treats an unconfirmed placement like a contradiction. Widening the rule line by line has been tried twice (one line below, the amendment above); a third widening would not end the series.
+
+**Decision.** Rule 4 no longer fails. A value whose only source-quote offence is rule 4 is **unplaced**: the quote was found, the value matches it, but code could not confirm that it belongs to its item's line.
+
+- `SourceQuoteRule` puts rule-4 paths into `RuleResult.Unplaced` (ADR 0003, amendment of 2026-12-01, unplaced), in walk order, never into `Field` / `Fields`. Every other offence is unchanged.
+- Other offences present → `Fail`; `Fields` names only the other paths; the reason lists them as before, followed by `; unplaced: <path> (quote not on the line of item <i>)` per unplaced path.
+- Only unplaced paths → `Pass`; the reason is `<n> values checked; every quote found in the document and matching its value; unplaced: <path> (quote not on the line of item <i>); …` and ends with a period.
+- No offence → unchanged.
+- The report gives such a value the status `Unplaced` (ADR 0011, amendment of 2026-12-01), shown as `Line not confirmed` (ADR 0012, amendment of 2026-12-01). A value that another rule fails stays `Fail`.
+- What rule 4 checks is unchanged: which descriptions count, the line below, and the blocking of that line by another item's description (a description that passed ADR 0007 still blocks it).
+
+**Why this still meets "the model never has the last word".** An unplaced value has passed every deterministic check that can decide it: its quote occurs in the document, the value is derived from that quote (ADR 0007), the quote is short and local (rules 1 and 2), and the arithmetic rules check the number against the other numbers of the invoice. What code could not confirm is its position, and the report says exactly that: the value is never shown as `Pass`, it carries its own status, label and reason. A report can therefore be `Valid` with unplaced values; nothing about such a value is presented as more certain than it is.
+
+**Limit.** An unplaced value is confirmed by its quote and by the arithmetic rules, not by its position. On a multi-item invoice where an unplaced number happens to equal a number of another item, the placement can be wrong without any rule noticing. The status makes every such case visible to the user; it does not close it.
+
+**Alternatives.** A third widening of rule 4 (two lines, or up to the next description): the series would continue with the next layout, and every widening lets more misassigned numbers pass silently as `Pass`. A layout heuristic (columns, positions): needs layout data the text layer does not have. Keeping the `Fail`: a correct invoice is shown as not valid, so users learn to ignore the verdict.
+
+**Consequences.** `SourceQuoteRule`, `RuleResult`, `CheckReport`, `StatusPresentation`, the start-page legend, the JSON and CSV export and the README describe the change. The tests that expected `quote not on the line of item <i>` as a failure now expect the unplaced outcome; review example 16 is still `NotValid`, through `line-item-amount`.
