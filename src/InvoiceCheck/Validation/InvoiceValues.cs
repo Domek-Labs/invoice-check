@@ -1,0 +1,113 @@
+using System.Globalization;
+using InvoiceCheck.Domain;
+
+namespace InvoiceCheck.Validation;
+
+/// <summary>How an extracted value is compared with its quote and how it is shown.</summary>
+public enum ValueKind
+{
+    /// <summary>Free text: contained in the quote.</summary>
+    Text,
+
+    /// <summary>VAT ID or IBAN: contained in the quote, whitespace ignored on both sides.</summary>
+    Identifier,
+
+    /// <summary>Currency: printed form or ISO code.</summary>
+    Currency,
+
+    /// <summary>A quantity or a tax rate: one of the numbers in the quote.</summary>
+    Number,
+
+    /// <summary>A money amount: one of the numbers in the quote, shown with at least two decimals.</summary>
+    Money,
+
+    /// <summary>A date: one of the dates in the quote.</summary>
+    Date,
+}
+
+/// <summary>
+/// One extracted value of an invoice with its field path.
+/// <see cref="Value"/> is a <see cref="string"/>, <see cref="decimal"/> or <see cref="DateOnly"/>,
+/// or <c>null</c>.
+/// </summary>
+/// <param name="Path">Field path, e.g. <c>Supplier.Name</c> or <c>LineItems[1].NetAmount</c> (1-based).</param>
+/// <param name="Kind">How the value is compared and shown.</param>
+/// <param name="Value">The extracted value, or <c>null</c>.</param>
+/// <param name="SourceQuote">The quote the model gave for the value, or <c>null</c>.</param>
+public sealed record InvoiceValue(string Path, ValueKind Kind, object? Value, string? SourceQuote)
+{
+    /// <summary>
+    /// <c>true</c> when the value is <c>null</c>, or a text value that is empty or
+    /// whitespace-only. This is the one notion of a missing value: the source-quote rule skips
+    /// exactly these values (ADR 0007), and the report never shows them as checked (ADR 0011).
+    /// </summary>
+    public bool IsMissing => Value is null || (Value is string text && string.IsNullOrWhiteSpace(text));
+}
+
+/// <summary>
+/// Walks every extracted value of an invoice in one fixed order: <c>Number</c>,
+/// <c>IssueDate</c>, <c>Supplier.*</c>, <c>Recipient.*</c>, <c>Currency</c>,
+/// <c>LineItems[i].*</c>, <c>TaxBreakdown[i].*</c>, <c>NetTotal</c>, <c>TaxTotal</c>,
+/// <c>GrossTotal</c>; list indices are 1-based. Missing values are included, so every field
+/// path appears once. The source-quote rule and the check report share this walk, so a path a
+/// rule names is the path a verdict carries.
+/// Decision: docs/adr/0007-model-proposes-code-decides.md (walk order and path notation),
+/// docs/adr/0011-extraction-pipeline.md (shared with the report)
+/// </summary>
+public static class InvoiceValues
+{
+    /// <summary>Every value of <paramref name="invoice"/> in walk order.</summary>
+    public static IReadOnlyList<InvoiceValue> Walk(Invoice invoice)
+    {
+        ArgumentNullException.ThrowIfNull(invoice);
+
+        var values = new List<InvoiceValue>();
+        Add(values, "Number", ValueKind.Text, invoice.Number);
+        Add(values, "IssueDate", invoice.IssueDate);
+        AddParty(values, "Supplier", invoice.Supplier);
+        AddParty(values, "Recipient", invoice.Recipient);
+        Add(values, "Currency", ValueKind.Currency, invoice.Currency);
+
+        for (var i = 0; i < invoice.LineItems.Count; i++)
+        {
+            var line = invoice.LineItems[i];
+            var path = $"LineItems[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
+            Add(values, $"{path}.Description", ValueKind.Text, line.Description);
+            Add(values, $"{path}.Quantity", ValueKind.Number, line.Quantity);
+            Add(values, $"{path}.UnitPrice", ValueKind.Money, line.UnitPrice);
+            Add(values, $"{path}.NetAmount", ValueKind.Money, line.NetAmount);
+            Add(values, $"{path}.TaxRate", ValueKind.Number, line.TaxRate);
+        }
+
+        for (var i = 0; i < invoice.TaxBreakdown.Count; i++)
+        {
+            var line = invoice.TaxBreakdown[i];
+            var path = $"TaxBreakdown[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
+            Add(values, $"{path}.Rate", ValueKind.Number, line.Rate);
+            Add(values, $"{path}.Net", ValueKind.Money, line.Net);
+            Add(values, $"{path}.Tax", ValueKind.Money, line.Tax);
+        }
+
+        Add(values, "NetTotal", ValueKind.Money, invoice.NetTotal);
+        Add(values, "TaxTotal", ValueKind.Money, invoice.TaxTotal);
+        Add(values, "GrossTotal", ValueKind.Money, invoice.GrossTotal);
+        return values;
+    }
+
+    private static void AddParty(List<InvoiceValue> values, string party, Party value)
+    {
+        Add(values, $"{party}.Name", ValueKind.Text, value.Name);
+        Add(values, $"{party}.Address", ValueKind.Text, value.Address);
+        Add(values, $"{party}.VatId", ValueKind.Identifier, value.VatId);
+        Add(values, $"{party}.Iban", ValueKind.Identifier, value.Iban);
+    }
+
+    private static void Add(List<InvoiceValue> values, string path, ValueKind kind, Extracted<string?> value) =>
+        values.Add(new InvoiceValue(path, kind, value.Value, value.SourceQuote));
+
+    private static void Add(List<InvoiceValue> values, string path, ValueKind kind, Extracted<decimal?> value) =>
+        values.Add(new InvoiceValue(path, kind, value.Value, value.SourceQuote));
+
+    private static void Add(List<InvoiceValue> values, string path, Extracted<DateOnly?> value) =>
+        values.Add(new InvoiceValue(path, ValueKind.Date, value.Value, value.SourceQuote));
+}

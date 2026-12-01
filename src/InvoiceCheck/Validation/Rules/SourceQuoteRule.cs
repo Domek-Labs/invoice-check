@@ -17,7 +17,9 @@ namespace InvoiceCheck.Validation.Rules;
 /// One result: <c>Fail</c> lists every offending path with its reason, in <c>Field</c> (first)
 /// and <c>Fields</c> (all); otherwise <c>Pass</c> when a value was checked, else
 /// <c>NotApplicable</c>.
-/// Decision: docs/adr/0007-model-proposes-code-decides.md
+/// The walk is <see cref="InvoiceValues.Walk"/>, shared with the check report.
+/// Decision: docs/adr/0007-model-proposes-code-decides.md,
+/// docs/adr/0011-extraction-pipeline.md (shared walk)
 /// </summary>
 public sealed class SourceQuoteRule : IValidationRule
 {
@@ -76,46 +78,12 @@ public sealed class SourceQuoteRule : IValidationRule
         ArgumentNullException.ThrowIfNull(sourceText);
 
         var walk = new Walk(TextNormalizer.Normalize(sourceText));
-
-        walk.Text("Number", invoice.Number);
-        walk.Date("IssueDate", invoice.IssueDate);
-        WalkParty(walk, "Supplier", invoice.Supplier);
-        WalkParty(walk, "Recipient", invoice.Recipient);
-        walk.Currency("Currency", invoice.Currency);
-
-        for (var i = 0; i < invoice.LineItems.Count; i++)
+        foreach (var value in InvoiceValues.Walk(invoice))
         {
-            var line = invoice.LineItems[i];
-            var path = $"LineItems[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
-            walk.Text($"{path}.Description", line.Description);
-            walk.Number($"{path}.Quantity", line.Quantity);
-            walk.Number($"{path}.UnitPrice", line.UnitPrice);
-            walk.Number($"{path}.NetAmount", line.NetAmount);
-            walk.Number($"{path}.TaxRate", line.TaxRate);
+            walk.Check(value);
         }
-
-        for (var i = 0; i < invoice.TaxBreakdown.Count; i++)
-        {
-            var line = invoice.TaxBreakdown[i];
-            var path = $"TaxBreakdown[{(i + 1).ToString(CultureInfo.InvariantCulture)}]";
-            walk.Number($"{path}.Rate", line.Rate);
-            walk.Number($"{path}.Net", line.Net);
-            walk.Number($"{path}.Tax", line.Tax);
-        }
-
-        walk.Number("NetTotal", invoice.NetTotal);
-        walk.Number("TaxTotal", invoice.TaxTotal);
-        walk.Number("GrossTotal", invoice.GrossTotal);
 
         return walk.Result(Id);
-    }
-
-    private static void WalkParty(Walk walk, string party, Party value)
-    {
-        walk.Text($"{party}.Name", value.Name);
-        walk.Text($"{party}.Address", value.Address);
-        walk.Identifier($"{party}.VatId", value.VatId);
-        walk.Identifier($"{party}.Iban", value.Iban);
     }
 
     /// <summary>Every number the quote can be read as; see ADR 0007 for the accepted forms.</summary>
@@ -286,29 +254,30 @@ public sealed class SourceQuoteRule : IValidationRule
         private readonly List<string> _offences = [];
         private int _checked;
 
-        public void Text(string path, Extracted<string?> value) =>
-            CheckString(path, value, quote => quote.Contains(TextNormalizer.Normalize(value.Value!), StringComparison.Ordinal));
-
-        public void Identifier(string path, Extracted<string?> value) =>
-            CheckString(path, value, quote => RemoveWhitespace(quote).Contains(RemoveWhitespace(TextNormalizer.Normalize(value.Value!)), StringComparison.Ordinal));
-
-        public void Currency(string path, Extracted<string?> value) =>
-            CheckString(path, value, quote => CurrencyMatches(TextNormalizer.Normalize(value.Value!), quote));
-
-        public void Number(string path, Extracted<decimal?> value)
+        // A missing value (null, or text that is empty or whitespace-only) is skipped: an empty
+        // text would be trivially contained in any quote. InvoiceValue.IsMissing is the one
+        // definition, shared with the check report.
+        public void Check(InvoiceValue value)
         {
-            if (value.Value is { } number)
+            if (value.IsMissing)
             {
-                CheckOne(path, value.SourceQuote, quote => NumbersIn(quote).Contains(number));
+                return;
             }
-        }
 
-        public void Date(string path, Extracted<DateOnly?> value)
-        {
-            if (value.Value is { } date)
+            Func<string, bool> matches = value.Value switch
             {
-                CheckOne(path, value.SourceQuote, quote => DatesIn(quote).Contains(date));
-            }
+                string text when value.Kind == ValueKind.Identifier =>
+                    quote => RemoveWhitespace(quote).Contains(RemoveWhitespace(TextNormalizer.Normalize(text)), StringComparison.Ordinal),
+                string text when value.Kind == ValueKind.Currency =>
+                    quote => CurrencyMatches(TextNormalizer.Normalize(text), quote),
+                string text =>
+                    quote => quote.Contains(TextNormalizer.Normalize(text), StringComparison.Ordinal),
+                decimal number => quote => NumbersIn(quote).Contains(number),
+                DateOnly date => quote => DatesIn(quote).Contains(date),
+                _ => throw new InvalidOperationException($"Unsupported value type at {value.Path}."),
+            };
+
+            CheckOne(value.Path, value.SourceQuote, matches);
         }
 
         public RuleResult Result(string ruleId)
@@ -321,16 +290,6 @@ public sealed class SourceQuoteRule : IValidationRule
             return _checked > 0
                 ? new RuleResult(ruleId, RuleStatus.Pass, $"{Amounts.Count(_checked, "value")} checked; every quote found in the document and matching its value.")
                 : new RuleResult(ruleId, RuleStatus.NotApplicable, "no extracted values");
-        }
-
-        // An empty or whitespace-only text value counts as missing, like a null value: it would
-        // be trivially contained in any quote.
-        private void CheckString(string path, Extracted<string?> value, Func<string, bool> matches)
-        {
-            if (!string.IsNullOrWhiteSpace(value.Value))
-            {
-                CheckOne(path, value.SourceQuote, matches);
-            }
         }
 
         private void CheckOne(string path, string? rawQuote, Func<string, bool> matches)
