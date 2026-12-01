@@ -1,0 +1,34 @@
+# ADR 0003: Invoice model and validation rule contract
+
+Status: accepted · Date: 2026-11-30 · Issue: #2
+
+## Context
+
+Extraction and every validation rule need one shared shape for an invoice and one contract for a check. Later rules compare amounts and rates and look up source quotes, so the field types, the representation of missing values, the unit of a tax rate and the run order of rules have to be fixed before the first rule is written.
+
+## Decision
+
+- **Model** (`src/InvoiceCheck/Domain/`): records `Invoice`, `Party`, `LineItem`, `TaxLine`. Every extracted scalar is an `Extracted<T>` with a nullable `Value` and a nullable `SourceQuote` (the passage of the invoice text it came from).
+- **One form for optional fields:** a field is never `null` itself. Each optional field is a non-null `Extracted<T>` that defaults to `Extracted<T>.Missing` (no value, no quote). The type argument is always the nullable form — `Extracted<string?>`, `Extracted<decimal?>`, `Extracted<DateOnly?>` — so "missing" is `Value == null` for reference and value types alike, and `0` is a value. Parties default to `Party.Empty` (all fields missing); lists (`LineItems`, `TaxBreakdown`) are never null and may be empty. Only `LineItems` is required at construction.
+- **Types:** `decimal` for money, quantities and rates; `DateOnly` for the issue date; `string` for currency, VAT ID and IBAN.
+- **Tax rate is a percentage:** `19` means 19 %, not `0.19`. This matches how invoices print rates and keeps quotes and values comparable.
+- **Rule contract** (`src/InvoiceCheck/Validation/`): `IValidationRule` with `Id`, `Description` and `RuleResult Check(Invoice invoice, string sourceText)`. Rules get nothing else — no configuration, no I/O — and hold no state. `RuleResult` carries `RuleId`, `Status` (`Pass`, `Fail`, `NotApplicable`), an English `Reason` and an optional `Field`.
+- **RuleSet:**
+  - runs every rule exactly once and returns one result per rule, ordered by rule id with `StringComparer.Ordinal`, so the order never depends on culture or registration order;
+  - rejects duplicate ids (ordinal, so `a` and `A` are distinct), empty ids and null rules with an `ArgumentException` at construction — a duplicate id would make results ambiguous;
+  - turns a rule that throws into a `Fail` result with that rule's id and a reason naming the exception type (`Rule threw InvalidOperationException: ...`); every `Exception` is caught and the run continues;
+  - turns a result that is `null` or carries another rule's id into a `Fail` for the rule that produced it, so each result is attributable to exactly one rule.
+
+## Alternatives
+
+- `Extracted<T>?` (the field itself nullable) for optional fields: two kinds of "missing" (null field vs. null value) for every rule to handle. Rejected.
+- Tax rate as a fraction (`0.19`): needs a conversion against every printed rate and invites `19` vs `0.19` mix-ups in extraction. Rejected.
+- Keep duplicate ids in registration order: ordering would then depend on registration, and a reader could not tell two results with the same id apart. Rejected.
+- Let a throwing rule abort the run: one faulty rule would hide every other result. Rejected.
+
+## Consequences
+
+- Rules read `field.Value` and check for `null`; they never null-check the field.
+- Extraction maps a missing field to `Extracted<T>.Missing`, never to `null`.
+- Rules and extraction must use percent for rates.
+- Rule ids are a public, stable sort key; renaming one changes the result order.
