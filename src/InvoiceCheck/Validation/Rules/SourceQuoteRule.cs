@@ -18,8 +18,8 @@ namespace InvoiceCheck.Validation.Rules;
 /// of its parts, see below; a number, money or date value whose quote is too long gets the rule 1
 /// reason before this match, ADR 0014, amendment of 2026-12-01, length before match); then the
 /// quote scope rules of ADR 0014: (1) quote
-/// longer than <see cref="MaxQuoteLength"/> characters → <c>quote too long</c>; (2) no
-/// occurrence within <see cref="MaxQuoteLines"/> raw source lines →
+/// longer than <see cref="QuoteScope.MaxQuoteLength"/> characters → <c>quote too long</c>; (2) no
+/// occurrence within <see cref="QuoteScope.MaxQuoteLines"/> raw source lines →
 /// <see cref="QuoteSpansTooManyLines"/>; (3) two party values of the same kind (name, address,
 /// VAT ID, IBAN) without a pair of non-overlapping occurrences → <c>quote shared with</c> the
 /// other path; (4) a line item's quantity, unit price or net amount with no occurrence on a line
@@ -32,7 +32,7 @@ namespace InvoiceCheck.Validation.Rules;
 /// Address values (<c>Supplier.Address</c>, <c>Recipient.Address</c>) are matched part by part
 /// (ADR 0014, amendment #41): the raw value is split at line breaks and <c>,</c>, each part
 /// normalised and trimmed, empty parts dropped. After rules 1 and 2 passed, every further part
-/// must occur within <see cref="MaxQuoteLines"/> raw lines from the first line of at least one
+/// must occur within <see cref="QuoteScope.MaxQuoteLines"/> raw lines from the first line of at least one
 /// admissible quote occurrence; otherwise <c>address part &lt;n&gt; not found near its quote</c>,
 /// <c>n</c> being the first failing part of the first admissible occurrence in text order. Such a
 /// value still counts as a partner in rule 3.
@@ -56,21 +56,9 @@ public sealed class SourceQuoteRule : IValidationRule
     /// <summary>Reason for a value that cannot be derived from its quote.</summary>
     public const string ValueMismatch = "value does not match its quote";
 
-    /// <summary>
-    /// Longest accepted quote, in characters after normalisation (rule 1, ADR 0014). The
-    /// extraction prompt asks the model for this limit (<c>ExtractionPrompts</c>).
-    /// </summary>
-    public const int MaxQuoteLength = 160;
-
-    /// <summary>
-    /// Most raw source lines an accepted occurrence may span, blank lines included (rule 2,
-    /// ADR 0014). The extraction prompt asks the model for this limit (<c>ExtractionPrompts</c>).
-    /// </summary>
-    public const int MaxQuoteLines = 3;
-
-    /// <summary>Reason for a value none of whose quote occurrences lies within <see cref="MaxQuoteLines"/> lines.</summary>
+    /// <summary>Reason for a value none of whose quote occurrences lies within <see cref="QuoteScope.MaxQuoteLines"/> lines.</summary>
     public static readonly string QuoteSpansTooManyLines =
-        string.Create(CultureInfo.InvariantCulture, $"quote spans more than {MaxQuoteLines} lines");
+        string.Create(CultureInfo.InvariantCulture, $"quote spans more than {QuoteScope.MaxQuoteLines} lines");
 
     // Printed currency forms and the ISO 4217 code each stands for. A currency value that is one
     // of these forms also matches a quote containing any other form of the same code
@@ -87,34 +75,12 @@ public sealed class SourceQuoteRule : IValidationRule
         ("CHF", "CHF"),
     ];
 
-    // Currency names and the ISO 4217 code each stands for (amendment of 2026-12-01 in ADR 0007).
-    // Matched case-insensitively and as whole words: not preceded or followed by a letter, so
-    // "Eurozone" does not contain "Euro". A plain "Dollar", "Pound" or "Franc" names more than one
-    // currency and is deliberately absent. MandatoryFieldsRule reads the EUR names from here.
-    private static readonly (string Name, string Iso)[] CurrencyNames =
-    [
-        ("Euro", "EUR"),
-        ("Euros", "EUR"),
-        ("US-Dollar", "USD"),
-        ("US Dollar", "USD"),
-        ("US dollars", "USD"),
-        ("Pound sterling", "GBP"),
-        ("Pfund Sterling", "GBP"),
-        ("Swiss franc", "CHF"),
-        ("Swiss francs", "CHF"),
-        ("Schweizer Franken", "CHF"),
-    ];
-
     // A run of digit groups joined by single separators: "1.234,56", "1 234", "19". The separator
     // must sit between two digits. A '-' or '+' directly before the run is its sign unless it
     // follows a letter or digit (as in "INV-12" or "2026-01-15"). [0-9] rather than \d, so only
     // ASCII digits count.
     private static readonly Regex NumberRun = new(
         @"(?<sign>(?<![\p{L}0-9])[-+])?(?<run>[0-9]+(?:[., ][0-9]+)*)",
-        RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
-
-    private static readonly Regex LineItemPath = new(
-        @"^LineItems\[(?<item>[0-9]+)\]\.(?<field>[A-Za-z]+)$",
         RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture);
 
     private static readonly Regex[] DatePatterns =
@@ -148,16 +114,16 @@ public sealed class SourceQuoteRule : IValidationRule
         return walk.Result(Id);
     }
 
-    /// <summary>Reason for a quote longer than <see cref="MaxQuoteLength"/> characters (rule 1).</summary>
+    /// <summary>Reason for a quote longer than <see cref="QuoteScope.MaxQuoteLength"/> characters (rule 1).</summary>
     internal static string QuoteTooLong(int length) =>
-        string.Create(CultureInfo.InvariantCulture, $"quote too long ({length} characters, at most {MaxQuoteLength})");
+        string.Create(CultureInfo.InvariantCulture, $"quote too long ({length} characters, at most {QuoteScope.MaxQuoteLength})");
 
     /// <summary>Reason for a party value whose quote shares every occurrence with <paramref name="otherPath"/> (rule 3).</summary>
     internal static string QuoteSharedWith(string otherPath) => $"quote shared with {otherPath}";
 
     /// <summary>
     /// Reason for an address value whose part <paramref name="part"/> (1-based position in the
-    /// value) has no occurrence within <see cref="MaxQuoteLines"/> lines of its quote (ADR 0014,
+    /// value) has no occurrence within <see cref="QuoteScope.MaxQuoteLines"/> lines of its quote (ADR 0014,
     /// amendment #41). Names a position, never the part's text.
     /// </summary>
     internal static string AddressPartNotFound(int part) =>
@@ -179,28 +145,12 @@ public sealed class SourceQuoteRule : IValidationRule
         return parts.Count > 0 ? parts : [TextNormalizer.Normalize(value)];
     }
 
-    private static bool IsAddress(string path) => path is "Supplier.Address" or "Recipient.Address";
-
-    /// <summary>Reason for a line-item value quoted off the line of item <paramref name="item"/> (rule 4, 1-based).</summary>
-    internal static string QuoteNotOnItemLine(string item) => $"quote not on the line of item {item}";
-
-    /// <summary>
-    /// The reason for an unplaced path: <see cref="QuoteNotOnItemLine"/> with the item number of a
-    /// <c>LineItems[i].Field</c> path. Rule 4 reports only such paths; any other path gets
-    /// <c>quote not on the line of its item</c>.
-    /// </summary>
-    internal static string UnplacedReason(string path)
-    {
-        var (item, _) = LineItemField(path);
-        return item is null ? "quote not on the line of its item" : QuoteNotOnItemLine(item);
-    }
+    private static bool IsAddress(string path) =>
+        FieldPath.TryParse(path, out var parsed) && parsed.IsParty && parsed.Field == "Address";
 
     /// <summary>The 1-based item index and field name of a <c>LineItems[i].Field</c> path, or nulls.</summary>
-    private static (string? Item, string? Field) LineItemField(string path)
-    {
-        var match = LineItemPath.Match(path);
-        return match.Success ? (match.Groups["item"].Value, match.Groups["field"].Value) : (null, null);
-    }
+    private static (int? Item, string? Field) LineItemField(string path) =>
+        FieldPath.TryParse(path, out var parsed) && parsed.IsLineItem ? (parsed.Index, parsed.Field) : (null, null);
 
     /// <summary>
     /// Most space-separated parts <see cref="NumbersIn"/> joins into one reading (ADR 0014,
@@ -363,15 +313,6 @@ public sealed class SourceQuoteRule : IValidationRule
         return builder.ToString();
     }
 
-    /// <summary>
-    /// The ISO 4217 code a currency name stands for (<c>Euro</c> → <c>EUR</c>), compared
-    /// case-insensitively against the whole value, or null when the value is not one of the
-    /// accepted names. Symbols and codes are not names. Decision:
-    /// docs/adr/0007-model-proposes-code-decides.md (amendment of 2026-12-01)
-    /// </summary>
-    internal static string? IsoOfCurrencyName(string value) =>
-        CurrencyNames.FirstOrDefault(n => string.Equals(n.Name, value, StringComparison.OrdinalIgnoreCase)).Iso;
-
     private static bool CurrencyMatches(string value, string quote)
     {
         if (quote.Contains(value, StringComparison.Ordinal))
@@ -380,10 +321,10 @@ public sealed class SourceQuoteRule : IValidationRule
         }
 
         var iso = CurrencyForms.FirstOrDefault(f => string.Equals(f.Printed, value, StringComparison.Ordinal)).Iso
-            ?? IsoOfCurrencyName(value);
+            ?? CurrencyNames.IsoOf(value);
         return iso is not null
             && (CurrencyForms.Any(f => f.Iso == iso && quote.Contains(f.Printed, StringComparison.Ordinal))
-                || CurrencyNames.Any(n => n.Iso == iso && ContainsWholeWord(quote, n.Name)));
+                || CurrencyNames.All.Any(n => n.Iso == iso && ContainsWholeWord(quote, n.Name)));
     }
 
     /// <summary>
@@ -413,17 +354,8 @@ public sealed class SourceQuoteRule : IValidationRule
         return false;
     }
 
-    private static string? PartyKind(string path)
-    {
-        var dot = path.IndexOf('.', StringComparison.Ordinal);
-        if (dot < 0 || path[..dot] is not ("Supplier" or "Recipient"))
-        {
-            return null;
-        }
-
-        var field = path[(dot + 1)..];
-        return field is "Name" or "Address" or "VatId" or "Iban" ? field : null;
-    }
+    private static string? PartyKind(string path) =>
+        FieldPath.TryParse(path, out var parsed) && parsed.IsParty ? parsed.Field : null;
 
     /// <summary>
     /// <c>true</c> when one occurrence of each list exists such that the two do not overlap.
@@ -533,7 +465,7 @@ public sealed class SourceQuoteRule : IValidationRule
             // 2026-12-01, length before match): a too-long quote is never read for numbers or
             // dates, and such a value is no candidate for rules 3 and 4. A text value keeps the
             // cheap containment match first and stays a candidate when it matches.
-            if (quote.Length > MaxQuoteLength && value.Value is decimal or DateOnly)
+            if (quote.Length > QuoteScope.MaxQuoteLength && value.Value is decimal or DateOnly)
             {
                 _reasons[value.Path] = QuoteTooLong(quote.Length);
                 return;
@@ -545,9 +477,9 @@ public sealed class SourceQuoteRule : IValidationRule
                 return;
             }
 
-            var admissible = occurrences.Where(o => o.LineSpan <= MaxQuoteLines).ToList();
+            var admissible = occurrences.Where(o => o.LineSpan <= QuoteScope.MaxQuoteLines).ToList();
             _candidates.Add(new Candidate(value, admissible));
-            if (quote.Length > MaxQuoteLength)
+            if (quote.Length > QuoteScope.MaxQuoteLength)
             {
                 _reasons[value.Path] = QuoteTooLong(quote.Length);
             }
@@ -562,7 +494,7 @@ public sealed class SourceQuoteRule : IValidationRule
         }
 
         // Part check for an address (ADR 0014, amendment #41). Each admissible occurrence of the
-        // quote is an anchor; its window is the raw lines f .. f + MaxQuoteLines - 1, f being the
+        // quote is an anchor; its window is the raw lines f .. f + QuoteScope.MaxQuoteLines - 1, f being the
         // anchor's first line. An anchor works when every part after the first has an occurrence
         // whose first and last raw line lie inside the window. Returns null when at least one
         // anchor works, otherwise the 1-based position of the first failing part of the first
@@ -574,7 +506,7 @@ public sealed class SourceQuoteRule : IValidationRule
             foreach (var anchor in anchors)
             {
                 var first = anchor.FirstLine;
-                var last = anchor.FirstLine + MaxQuoteLines - 1;
+                var last = anchor.FirstLine + QuoteScope.MaxQuoteLines - 1;
                 var failing = partOccurrences.FindIndex(found => !found.Any(o => o.FirstLine >= first && o.LastLine <= last));
                 if (failing < 0)
                 {
@@ -633,8 +565,8 @@ public sealed class SourceQuoteRule : IValidationRule
         // doubtful description still blocks the line below it.
         private void ApplyLineItemLocality()
         {
-            var descriptions = new Dictionary<string, Candidate>(StringComparer.Ordinal);
-            var allDescriptions = new List<(string Item, SourceOccurrence Occurrence)>();
+            var descriptions = new Dictionary<int, Candidate>();
+            var allDescriptions = new List<(int Item, SourceOccurrence Occurrence)>();
             foreach (var candidate in _candidates)
             {
                 var (item, field) = LineItemField(candidate.Value.Path);
@@ -643,10 +575,10 @@ public sealed class SourceQuoteRule : IValidationRule
                     continue;
                 }
 
-                allDescriptions.AddRange(candidate.Admissible.Select(o => (item!, o)));
+                allDescriptions.AddRange(candidate.Admissible.Select(o => (item!.Value, o)));
                 if (!_reasons.ContainsKey(candidate.Value.Path))
                 {
-                    descriptions[item!] = candidate;
+                    descriptions[item!.Value] = candidate;
                 }
             }
 
@@ -655,19 +587,19 @@ public sealed class SourceQuoteRule : IValidationRule
                 var (item, field) = LineItemField(candidate.Value.Path);
                 if (field is not ("Quantity" or "UnitPrice" or "NetAmount")
                     || _reasons.ContainsKey(candidate.Value.Path)
-                    || !descriptions.TryGetValue(item!, out var description))
+                    || !descriptions.TryGetValue(item!.Value, out var description))
                 {
                     continue;
                 }
 
                 var onItsLine = candidate.Admissible.Any(o => description.Admissible.Any(o.SharesALineWith));
                 var onTheLineBelow = !onItsLine && candidate.Admissible.Any(o =>
-                    description.Admissible.Any(d => IsOnTheFreeLineBelow(o, d, item!, allDescriptions)));
+                    description.Admissible.Any(d => IsOnTheFreeLineBelow(o, d, item!.Value, allDescriptions)));
                 if (!onItsLine && !onTheLineBelow)
                 {
                     // Rule 4 does not fail: the value is reported as unplaced (ADR 0014,
                     // amendment of 2026-12-01, unplaced values).
-                    _unplaced[candidate.Value.Path] = UnplacedReason(candidate.Value.Path);
+                    _unplaced[candidate.Value.Path] = QuoteScope.UnplacedReason(candidate.Value.Path);
                 }
             }
         }
@@ -678,8 +610,8 @@ public sealed class SourceQuoteRule : IValidationRule
         private static bool IsOnTheFreeLineBelow(
             SourceOccurrence occurrence,
             SourceOccurrence description,
-            string item,
-            IReadOnlyList<(string Item, SourceOccurrence Occurrence)> allDescriptions)
+            int item,
+            IReadOnlyList<(int Item, SourceOccurrence Occurrence)> allDescriptions)
         {
             var below = description.LastLine + 1;
             if (occurrence.FirstLine != below || occurrence.LastLine != below)
@@ -688,7 +620,7 @@ public sealed class SourceQuoteRule : IValidationRule
             }
 
             return !allDescriptions.Any(d =>
-                !string.Equals(d.Item, item, StringComparison.Ordinal)
+                d.Item != item
                 && d.Occurrence.FirstLine <= below
                 && below <= d.Occurrence.LastLine);
         }

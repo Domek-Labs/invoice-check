@@ -29,7 +29,7 @@ public sealed class LineItemAmountRule : IValidationRule
     {
         ArgumentNullException.ThrowIfNull(invoice);
 
-        var check = new PerLineCheck(Id, "line", i => $"LineItems[{i}].NetAmount");
+        var check = new PerLineCheck(Id, "line", i => FieldPath.LineItem(i, "NetAmount"));
         for (var i = 0; i < invoice.LineItems.Count; i++)
         {
             var line = invoice.LineItems[i];

@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
-using InvoiceCheck.Validation.Rules;
+using InvoiceCheck.Validation;
 
 namespace InvoiceCheck.Extraction;
 
@@ -9,8 +9,8 @@ namespace InvoiceCheck.Extraction;
 /// <c>src/InvoiceCheck/Extraction/Prompts/extract-invoice.md</c>, which is an embedded resource;
 /// no prompt text appears in C# source. The file carries the placeholders
 /// <c>{{maxQuoteLength}}</c> and <c>{{maxQuoteLines}}</c>, filled at load time from
-/// <see cref="SourceQuoteRule.MaxQuoteLength"/> and <see cref="SourceQuoteRule.MaxQuoteLines"/>,
-/// so the limits the model is asked for are the limits the rule checks.
+/// <see cref="QuoteScope.MaxQuoteLength"/> and <see cref="QuoteScope.MaxQuoteLines"/>,
+/// so the limits the model is asked for are the limits the source-quote rule checks.
 /// Decision: docs/adr/0011-extraction-pipeline.md, docs/adr/0014-quote-scope.md (quote limits)
 /// </summary>
 public static class ExtractionPrompts
@@ -28,11 +28,11 @@ public static class ExtractionPrompts
     private static readonly Regex Placeholder = new(@"\{\{[^{}]*\}\}", RegexOptions.CultureInvariant);
 
     private static readonly Lazy<string> Cached = new(() =>
-        Fill(Load(ExtractInvoiceResource), SourceQuoteRule.MaxQuoteLength, SourceQuoteRule.MaxQuoteLines));
+        Fill(Load(ExtractInvoiceResource), QuoteScope.MaxQuoteLength, QuoteScope.MaxQuoteLines));
 
     /// <summary>
     /// The system prompt for extracting an invoice, read from the embedded file once, with the
-    /// quote limits of <see cref="SourceQuoteRule"/> filled in.
+    /// quote limits of <see cref="QuoteScope"/> filled in.
     /// </summary>
     public static string ExtractInvoice => Cached.Value;
 

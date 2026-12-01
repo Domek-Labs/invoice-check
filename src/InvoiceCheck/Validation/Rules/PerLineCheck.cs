@@ -10,7 +10,7 @@ namespace InvoiceCheck.Validation.Rules;
 /// Decision: docs/adr/0004-arithmetic-rules.md (line label: amendment of 2026-12-01, unit),
 /// docs/adr/0007-model-proposes-code-decides.md (<c>Fields</c>)
 /// </summary>
-internal sealed class PerLineCheck(string ruleId, string lineNoun, Func<int, string> fieldOf)
+internal sealed class PerLineCheck(string ruleId, string lineNoun, Func<int, FieldPath> fieldOf)
 {
     private readonly List<string> _failures = [];
     private readonly List<string> _skipped = [];
@@ -33,7 +33,7 @@ internal sealed class PerLineCheck(string ruleId, string lineNoun, Func<int, str
             return;
         }
 
-        _failingFields.Add(fieldOf(index + 1));
+        _failingFields.Add(fieldOf(index + 1).ToString());
         var name = label is null ? $"{lineNoun} {index + 1}" : $"{lineNoun} {index + 1} ({label})";
         _failures.Add($"{name}: {Amounts.ExpectedFound(computed, found)}");
     }

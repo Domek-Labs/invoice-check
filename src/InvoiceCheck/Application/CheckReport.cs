@@ -174,7 +174,7 @@ public sealed record CheckReport
         var sourceQuote = results.FirstOrDefault(r => string.Equals(r.RuleId, RuleIds.SourceQuote, StringComparison.Ordinal));
         if (sourceQuote is not null && sourceQuote.Unplaced.Contains(value.Path, StringComparer.Ordinal))
         {
-            var reason = $"{RuleIds.SourceQuote}: {SourceQuoteRule.UnplacedReason(value.Path)}";
+            var reason = $"{RuleIds.SourceQuote}: {QuoteScope.UnplacedReason(value.Path)}";
             return new ValueVerdict(value.Path, shown, value.SourceQuote, ValueStatus.Unplaced, [reason]);
         }
 

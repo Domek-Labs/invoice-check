@@ -10,6 +10,8 @@ Amended: 2026-12-01 (#43) — the walk lists `LineItems[i].Unit` right after `Li
 
 Amended: 2026-12-01 (#53) — space-separated parts of a number are joined at most six at a time, and a number, money or date value with a quote longer than the length limit is rejected as too long before it is matched; see ADR 0014, "Amendment of 2026-12-01: length before match (#53)" ([length before match](0014-quote-scope.md#amendment-of-2026-12-01-length-before-match-53)).
 
+See also: ADR 0019 (`docs/adr/0019-typed-field-path.md`) — the path notation defined here (`Supplier.Name`, `LineItems[i].NetAmount`, `TaxBreakdown[i].Rate`, 1-based) is built and read only through the typed `FieldPath`; the string form stays the public contract.
+
 ## Context
 
 A language model can return a plausible value that is not in the invoice at all. The arithmetic, identifier and mandatory-fields rules (ADR 0004–0006) cannot catch that: an invented gross total that happens to add up, or an invented IBAN with a correct checksum, passes them. What the model cannot fake as easily is a verbatim passage of the document. Requiring a quote for every value and checking both that the quote occurs in the text and that the value follows from the quote turns invention into a detectable failure.
@@ -24,7 +26,7 @@ The UI and the export show a verdict per value, so a rule that concerns several 
 
 ### Which values, in which order
 
-Every `Extracted<T>` whose value is present, in this fixed order: `Number`, `IssueDate`, `Supplier.*` and `Recipient.*` (`Name`, `Address`, `VatId`, `Iban`), `Currency`, `TaxExemptionNote` (amendment of 2026-12-01, tax exemption note, below), `LineItems[i].*` (`Description`, `Quantity`, `Unit` (ADR 0003, amendment of 2026-12-01, unit), `UnitPrice`, `NetAmount`, `TaxRate`), `TaxBreakdown[i].*` (`Rate`, `Net`, `Tax`), `NetTotal`, `TaxTotal`, `GrossTotal`. Indices are 1-based.
+Every `Extracted<T>` whose value is present, in this fixed order: `Number`, `IssueDate`, `Supplier.*` and `Recipient.*` (`Name`, `Address`, `VatId`, `Iban`), `Currency`, `TaxExemptionNote` (amendment of 2026-12-01, tax exemption note, below), `LineItems[i].*` (`Description`, `Quantity`, `Unit` (ADR 0003, amendment of 2026-12-01, unit), `UnitPrice`, `NetAmount`, `TaxRate`), `TaxBreakdown[i].*` (`Rate`, `Net`, `Tax`), `NetTotal`, `TaxTotal`, `GrossTotal`. Indices are 1-based. The notation is the string form of `FieldPath` (ADR 0019).
 
 - A value of `null` is missing and skipped, even if it carries a quote.
 - **An empty text value counts as missing, the same as `null`.** It is skipped, so no quote check applies to it and it is not a `Fail` of this rule. Without this an empty value would be trivially contained in every quote. A whitespace-only text value is treated the same way, for the same reason and in line with the mandatory-fields rule (ADR 0006), which counts empty and whitespace-only text as missing; whether a missing value is allowed is that rule's concern.

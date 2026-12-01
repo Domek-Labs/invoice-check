@@ -21,7 +21,7 @@ public sealed class TaxPerRateRule : IValidationRule
     {
         ArgumentNullException.ThrowIfNull(invoice);
 
-        var check = new PerLineCheck(Id, "tax line", i => $"TaxBreakdown[{i}].Tax");
+        var check = new PerLineCheck(Id, "tax line", i => FieldPath.TaxLine(i, "Tax"));
         for (var i = 0; i < invoice.TaxBreakdown.Count; i++)
         {
             var line = invoice.TaxBreakdown[i];

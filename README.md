@@ -420,6 +420,7 @@ Every decision behind the behaviour above is recorded under `docs/adr/`:
 - [ADR 0016](docs/adr/0016-base-url-shape.md) — base URL shape
 - [ADR 0017](docs/adr/0017-single-file-packaging.md) — single-file packaging
 - [ADR 0018](docs/adr/0018-live-repeatability-test.md) — the opt-in live repeatability test
+- [ADR 0019](docs/adr/0019-typed-field-path.md) — one typed field path, and dependencies that point inward
 
 ## For Contributors / AI Agents
 
