@@ -94,9 +94,11 @@ public class MandatoryFieldsRuleTests
         "Recipient.VatId" => invoice with { Recipient = invoice.Recipient with { VatId = Extracted<string?>.Missing } },
         "IssueDate" => invoice with { IssueDate = Extracted<DateOnly?>.Missing },
         "Number" => invoice with { Number = Extracted<string?>.Missing },
-        "LineItems[1].Quantity" => WithLine(invoice, 0, l => l with { Quantity = Extracted<decimal?>.Missing }),
+        // A line without quantity but with description and net amount is accepted (ADR 0006,
+        // amendment of 2026-12-01), so removing the quantity removes the net amount as well.
+        "LineItems[1].Quantity" => WithLine(invoice, 0, l => l with { Quantity = Extracted<decimal?>.Missing, NetAmount = Extracted<decimal?>.Missing }),
         "LineItems[1].Description" => WithLine(invoice, 0, l => l with { Description = Extracted<string?>.Missing }),
-        "LineItems[2].Quantity" => WithLine(invoice, 1, l => l with { Quantity = Extracted<decimal?>.Missing }),
+        "LineItems[2].Quantity" => WithLine(invoice, 1, l => l with { Quantity = Extracted<decimal?>.Missing, NetAmount = Extracted<decimal?>.Missing }),
         "LineItems[2].Description" => WithLine(invoice, 1, l => l with { Description = Extracted<string?>.Missing }),
         "TaxBreakdown[1].Net" => WithTaxLine(invoice, 0, t => t with { Net = Extracted<decimal?>.Missing }),
         "TaxBreakdown[1].Rate" => WithTaxLine(invoice, 0, t => t with { Rate = Extracted<decimal?>.Missing }),
@@ -327,6 +329,98 @@ public class MandatoryFieldsRuleTests
         Assert.Equal(RuleStatus.Fail, result.Status);
         Assert.Equal("LineItems", result.Field);
         Assert.Equal("small invoice (gross total 120.00): missing: LineItems, TaxRate.", result.Reason);
+    }
+
+    // ---- line without a printed quantity --------------------------------------------------
+
+    private static LineItem WithoutQuantity(LineItem line) => line with { Quantity = Extracted<decimal?>.Missing };
+
+    [Fact]
+    public void FullInvoiceLineWithDescriptionAndNetAmountButNoQuantityPassesWithANote()
+    {
+        var result = Check(WithLine(Full(), 0, WithoutQuantity));
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Equal(
+            "full invoice (gross total 1200.00; quantity not printed on line 1, accepted as a service with description and amount): all mandatory fields present.",
+            result.Reason);
+        Assert.Null(result.Field);
+        Assert.Empty(result.Fields);
+    }
+
+    [Fact]
+    public void SmallInvoiceLineWithDescriptionAndNetAmountButNoQuantityPassesWithANote()
+    {
+        var result = Check(WithLine(Small(), 0, WithoutQuantity));
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Equal(
+            "small invoice (gross total 120.00; quantity not printed on line 1, accepted as a service with description and amount): all mandatory fields present.",
+            result.Reason);
+    }
+
+    [Fact]
+    public void LineWithDescriptionButNoQuantityAndNoNetAmountFails()
+    {
+        var invoice = WithLine(Full(), 0, l => WithoutQuantity(l) with { NetAmount = Extracted<decimal?>.Missing });
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Contains("LineItems[1].Quantity", result.Fields);
+        Assert.Equal("full invoice (gross total 1200.00): missing: LineItems[1].Quantity.", result.Reason);
+    }
+
+    [Fact]
+    public void LineWithQuantityAndNetAmountButNoDescriptionFails()
+    {
+        var invoice = WithLine(Full(), 0, l => l with { Description = Extracted<string?>.Missing });
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal(["LineItems[1].Description"], result.Fields);
+    }
+
+    [Fact]
+    public void LineWithoutQuantityAndWithWhitespaceDescriptionIsNotAccepted()
+    {
+        var invoice = WithLine(Full(), 0, l => WithoutQuantity(l) with { Description = S("  ") });
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal(["LineItems[1].Quantity", "LineItems[1].Description"], result.Fields);
+        Assert.DoesNotContain("quantity not printed", result.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AcceptedLineStillShowsItsNoteWhenAnotherFieldIsMissing()
+    {
+        var invoice = Remove(WithLine(Full(), 1, WithoutQuantity), "Number");
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal(["Number"], result.Fields);
+        Assert.Equal(
+            "full invoice (gross total 1200.00; quantity not printed on line 2, accepted as a service with description and amount): missing: Number.",
+            result.Reason);
+    }
+
+    [Fact]
+    public void EveryAcceptedLineGetsItsOwnNoteInLineOrderAfterTheOtherNotes()
+    {
+        var invoice = WithLine(WithLine(Full(12_000.00m), 0, WithoutQuantity), 1, WithoutQuantity) with { Currency = Extracted<string?>.Missing };
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Equal(
+            "full invoice (gross total 12000.00; recipient VAT ID required; currency missing, treated as EUR; "
+            + "quantity not printed on line 1, accepted as a service with description and amount; "
+            + "quantity not printed on line 2, accepted as a service with description and amount): all mandatory fields present.",
+            result.Reason);
     }
 
     // ---- thresholds ----------------------------------------------------------------------

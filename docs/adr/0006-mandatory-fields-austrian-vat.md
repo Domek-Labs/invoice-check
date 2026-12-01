@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #5
 
+Amended: 2026-12-01 (#40) — a line item without a quantity is accepted when it has a description and a net amount, and the reason names every such line. See "Amendment of 2026-12-01" below.
+
 ## Context
 
 An invoice that lacks a field required by § 11 of the Austrian VAT Act (UStG) does not entitle the recipient to deduct input tax. Which fields are required depends on fixed amounts, so code decides, not the model. The rule needs one answer to: which law it follows and where it stops, how each legal requirement maps to the invoice model (ADR 0003), which list applies when the gross total or the currency is missing or not EUR, and how several missing fields fit into the one result a rule returns.
@@ -26,7 +28,7 @@ An invoice that lacks a field required by § 11 of the Austrian VAT Act (UStG) d
   | recipient VAT ID | gross > 10,000.00 | — | `Recipient.VatId` | `Recipient.VatId` |
   | invoice date | yes | yes | `IssueDate` | `IssueDate` |
   | sequential invoice number | yes | — | `Number` (presence only) | `Number` |
-  | quantity and description | yes | yes | `LineItems` not empty, every line has `Quantity` and `Description` | `LineItems` (empty list); `LineItems[n].Quantity`, `LineItems[n].Description` |
+  | quantity and description | yes | yes | `LineItems` not empty, every line has `Description`, and `Quantity` or (amendment of 2026-12-01) a `NetAmount` | `LineItems` (empty list); `LineItems[n].Quantity` (no quantity and no net amount), `LineItems[n].Description` |
   | net amount per tax rate, tax rate, tax amount | yes | — | `TaxBreakdown` not empty, every tax line has `Net`, `Rate`, `Tax` | `TaxBreakdown` (empty list); `TaxBreakdown[n].Net`, `TaxBreakdown[n].Rate`, `TaxBreakdown[n].Tax` |
   | tax rate | — | yes | any `TaxBreakdown[i].Rate` or `LineItems[i].TaxRate` | `TaxRate` |
   | gross amount | — | yes | `GrossTotal` | `GrossTotal` |
@@ -40,7 +42,25 @@ An invoice that lacks a field required by § 11 of the Austrian VAT Act (UStG) d
   - one or more requirements missing → `Fail`; `Field` is the first missing path in table order;
   - nothing missing → `Pass`; `Field` is null;
   - not applicable (currency) → `NotApplicable`; `Field` is null.
-- **Reason format.** `<invoice type> (<notes>): missing: <paths>.` or `<invoice type> (<notes>): all mandatory fields present.`, where the invoice type is `full invoice` or `small invoice` and the notes, separated by `; `, are the gross total (`gross total 1200.00`) or `gross total missing, checked as full invoice`, then `recipient VAT ID required` when it applies, then `currency missing, treated as EUR` when it applies. Example: `full invoice (gross total 12000.00; recipient VAT ID required): missing: Supplier.VatId, LineItems[2].Quantity.` Amounts use `CultureInfo.InvariantCulture` and two decimals. Besides the field paths, the reason contains only the gross total (two decimals, invariant culture) and, for a `NotApplicable` result, the currency.
+- **Reason format.** `<invoice type> (<notes>): missing: <paths>.` or `<invoice type> (<notes>): all mandatory fields present.`, where the invoice type is `full invoice` or `small invoice` and the notes, separated by `; `, are the gross total (`gross total 1200.00`) or `gross total missing, checked as full invoice`, then `recipient VAT ID required` when it applies, then `currency missing, treated as EUR` when it applies, then (amendment of 2026-12-01) one `quantity not printed on line <n>, accepted as a service with description and amount` per line accepted without a quantity, in line order, on `Pass` and `Fail` alike. Example: `full invoice (gross total 12000.00; recipient VAT ID required): missing: Supplier.VatId, LineItems[2].Quantity.` Amounts use `CultureInfo.InvariantCulture` and two decimals. Besides the field paths and the fixed note texts, the reason contains only the gross total (two decimals, invariant culture), the 1-based numbers of lines accepted without a quantity and, for a `NotApplicable` result, the currency.
+
+## Amendment of 2026-12-01: a line without a printed quantity (#40)
+
+**Context.** § 11 (1) UStG asks for the quantity and customary name of **goods**, but only for the kind and scope of a **service**. A flat fee, a fixed-price service or a subscription is often printed as one line with a description and a price and no quantity. Requiring a quantity on every line failed such correct invoices with `missing: LineItems[n].Quantity`.
+
+**Decision.**
+- In `MandatoryFieldsRule.RequireLineItems`, a line item without `Quantity` is accepted when it has a `Description` (not empty or whitespace-only) **and** a `NetAmount` (`HasValue`). Both lists, full and small, use the same line check.
+- A line without `Quantity` that also lacks the net amount or the description is still reported `LineItems[n].Quantity`; the description stays mandatory on every line and is reported `LineItems[n].Description` as before.
+- Every accepted line adds the note `quantity not printed on line <n>, accepted as a service with description and amount` (`<n>` 1-based) to the notes in the reason, after the gross-total, recipient-VAT-ID and currency notes, in line order. The note appears whenever the acceptance applied, on `Pass` and on `Fail`. Example: `full invoice (gross total 1200.00; quantity not printed on line 1, accepted as a service with description and amount): all mandatory fields present.`
+- `line-item-amount` (ADR 0004) already treats a line without a quantity as not checkable; it is unchanged.
+
+**Limit.** Code cannot tell a goods line from a service line, so a goods line without a quantity is accepted too. The note makes every such acceptance visible on the result page, so the user can see which lines were accepted on this ground.
+
+**Alternatives.**
+- Keep requiring a quantity on every line: fails correct service invoices. Rejected.
+- Infer a quantity of 1: invents a value the invoice does not show, against ADR 0007. Rejected.
+- Tell goods from services by the description: needs the meaning of the text, which a deterministic rule does not have. Out of scope.
+- Accept a line without quantity on the description alone: a line without an amount says nothing about the scope of the service. Rejected.
 
 ## Alternatives
 
