@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #3
 
 Amended: 2026-12-01 (#42) — `gross-total` counts the tax as zero when a tax exemption note stands in for the tax breakdown. See "Amendment of 2026-12-01: tax exemption note" below.
 
+Amended: 2026-12-01 (#43) — `line-item-amount` checks a line with unit `%` as quantity percent of the unit price. See "Amendment of 2026-12-01: percentage lines" below.
+
 ## Context
 
 Wrong sums are the most common invoice error and the easiest place for a model to invent a number. Arithmetic is fully decidable in code, so the model's numbers are recomputed and never trusted. Five rules need one shared answer to: where rounding happens, how much difference is allowed, how a rule that checks many lines reports one result, what counts as a missing input, and how `Field` names a line.

@@ -759,6 +759,23 @@ public class SourceQuoteRuleTests
     }
 
     [Fact]
+    public void AQuantityQuotedFromTheLineOfAnItemThatWasNotExtractedPasses()
+    {
+        // Documented gap, ADR 0014 "What still passes" (amendment of 2026-12-01): review
+        // example 16 with item 2 left out. No extracted description is on the line below item 1,
+        // so that line counts as item 1's numbers line. net-total is what catches it.
+        var item = Item("Consulting hours", "Consulting hours 2 x 50,00 = 100,00") with
+        {
+            Quantity = Num(1m, "Travel flat fee 1 x 20,00 = 20,00"),
+        };
+
+        var result = Check(new Invoice([item]), ItemTable);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Empty(result.Fields);
+    }
+
+    [Fact]
     public void QuantityUnitPriceAndNetAmountQuotedFromTheirOwnLinePass()
     {
         var first = Item("Consulting hours", "Consulting hours") with

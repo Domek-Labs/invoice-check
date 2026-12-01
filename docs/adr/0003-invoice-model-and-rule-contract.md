@@ -6,6 +6,8 @@ See also: `docs/adr/0007-model-proposes-code-decides.md` — amends the result c
 
 Amended: 2026-12-01 (#42) — new field `Invoice.TaxExemptionNote`. See "Amendment of 2026-12-01: tax exemption note" below.
 
+Amended: 2026-12-01 (#43) — new field `LineItem.Unit`. See "Amendment of 2026-12-01: unit of a line item" below.
+
 Amended by: `docs/adr/0015-rule-error-reason.md` — a rule that throws now yields a `Fail` with a fixed reason; the exception type and message are logged, not shown. The reason format quoted under "RuleSet" below is superseded.
 
 ## Context

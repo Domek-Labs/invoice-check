@@ -243,6 +243,26 @@ public class InvoiceCheckServiceTests
         Assert.Contains(verdict.Reasons, r => r.Contains("LineItems[1].Quantity: quote not on the line of item 1", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task ReviewExample16WithTheNextItemLeftOutIsNotValidThroughTheNetTotal()
+    {
+        // Source-quote accepts item 2's line as item 1's numbers line when item 2 is not
+        // extracted (ADR 0014, amendment of 2026-12-01, "What still passes"); net-total fails
+        // because the sum of the extracted lines lacks item 2's net amount.
+        var answer = SampleInvoice.Answer();
+        var lineItems = answer["lineItems"]!.AsArray();
+        lineItems.RemoveAt(1);
+        lineItems[0]!["quantity"] = new JsonObject { ["value"] = 1m, ["sourceQuote"] = "Travel flat fee 1 pcs x 20,00 = 20,00 20 %" };
+
+        var report = await Check(answer);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        Assert.DoesNotContain("LineItems[1].Quantity", ResultOf(report, RuleIds.SourceQuote).Fields);
+        var netTotal = ResultOf(report, RuleIds.NetTotal);
+        Assert.Equal(RuleStatus.Fail, netTotal.Status);
+        Assert.Equal("Net total: expected 100.00, found 120.00 (sum of 1 line).", netTotal.Reason);
+    }
+
     // ---- unreadable answers ----------------------------------------------------------------
 
     [Fact]
