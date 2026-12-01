@@ -10,6 +10,8 @@ Amended: 2026-12-01 (#49) — a line-item value whose quote is found and matches
 
 Amended: 2026-12-01 (#53) — a number, money or date value with a too-long quote gets the rule 1 reason before the value match, and `NumbersIn` joins at most six space-separated groups. See "Amendment of 2026-12-01: length before match (#53)" below.
 
+Amended: 2026-12-01 (#54) — the two limits are constants on `QuoteScope`, no longer on `SourceQuoteRule`; their values and the verdicts are unchanged. See ADR 0019 (`docs/adr/0019-typed-field-path.md`).
+
 ## Context
 
 The source-quote rule (ADR 0007) confirms a value when its quote occurs somewhere in the invoice text and the value follows from it. The review of #9 showed what that still lets through. Its falsification examples, by number:
@@ -58,7 +60,7 @@ The per-value status order of ADR 0011 is unchanged: the new reasons reach a val
 - **160 characters.** Longer than any single printed field line on an ordinary invoice (a full line-item row of the sample is under 45 characters) and short enough that a quote cannot be a paragraph or a page.
 - **3 lines.** An address block (street, postcode and town, perhaps a building) or a wrapped description fits; a whole party block with name, address, VAT ID and IBAN usually does not.
 
-Both are constants on `SourceQuoteRule` (`MaxQuoteLength`, `MaxQuoteLines`); they are not configurable, so the same invoice gives the same verdict on every machine.
+Both are constants on `QuoteScope` (`MaxQuoteLength`, `MaxQuoteLines`; on `SourceQuoteRule` before #54, see ADR 0019); they are not configurable, so the same invoice gives the same verdict on every machine.
 
 ## What still passes
 

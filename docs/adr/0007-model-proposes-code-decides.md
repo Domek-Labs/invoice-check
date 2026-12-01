@@ -12,6 +12,8 @@ Amended: 2026-12-01 (#53) — space-separated parts of a number are joined at mo
 
 See also: ADR 0019 (`docs/adr/0019-typed-field-path.md`) — the path notation defined here (`Supplier.Name`, `LineItems[i].NetAmount`, `TaxBreakdown[i].Rate`, 1-based) is built and read only through the typed `FieldPath`; the string form stays the public contract.
 
+Amended: 2026-12-01 (#54) — the currency name table moved from `SourceQuoteRule` (`IsoOfCurrencyName`) to `CurrencyNames` (`CurrencyNames.IsoOf`); the names and the matching are unchanged. See ADR 0019 (`docs/adr/0019-typed-field-path.md`).
+
 ## Context
 
 A language model can return a plausible value that is not in the invoice at all. The arithmetic, identifier and mandatory-fields rules (ADR 0004–0006) cannot catch that: an invented gross total that happens to add up, or an invented IBAN with a correct checksum, passes them. What the model cannot fake as easily is a verbatim passage of the document. Requiring a quote for every value and checking both that the quote occurs in the text and that the value follows from the quote turns invention into a detectable failure.
@@ -102,7 +104,7 @@ Issue: #39. Invoices often state the currency as a word in a sentence (`Prices i
 - The value matches when the quote contains it literally (unchanged, ordinal), or when the value is a printed form (exact, as before) **or a name (any case)** and the quote contains any printed form or any name of the same ISO code. So `EUR` matches `Prices in euros`, and the value `Euro` matches `EUR 10,00`.
 - Symbols and codes keep their exact matching; only names are case-insensitive.
 - A plain `Dollar`, `Pound` or `Franc` is **not** a name in the table: each names more than one currency. `USD` with the quote `Amounts in Dollar` still fails.
-- **Amends ADR 0006, Decision step 1 (Currency):** `mandatory-fields` treats a currency value as EUR when it is `EUR` (any case), `€`, or one of the EUR names of this table (`Euro`, `Euros`, any case). The names come from the one table in `SourceQuoteRule` (`IsoOfCurrencyName`); there is no second list. A value such as `Eurozone` or `Swiss francs` stays `NotApplicable`.
+- **Amends ADR 0006, Decision step 1 (Currency):** `mandatory-fields` treats a currency value as EUR when it is `EUR` (any case), `€`, or one of the EUR names of this table (`Euro`, `Euros`, any case). The names come from the one table in `CurrencyNames` (`CurrencyNames.IsoOf`; `SourceQuoteRule.IsoOfCurrencyName` before #54, see ADR 0019); there is no second list. A value such as `Eurozone` or `Swiss francs` stays `NotApplicable`.
 
 **Alternatives.** A general currency-name database or locale data: large, culture-dependent and out of scope for a small fixed table. Substring matching without word boundaries: `Eurozone` would confirm EUR. Adding `Dollar`, `Pound`, `Franc`: each would confirm one specific code from a word that names several.
 
