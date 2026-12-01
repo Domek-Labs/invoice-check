@@ -6,6 +6,8 @@ Amended: 2026-12-01 (#41) — an address value is matched part by part near its 
 
 Amended: 2026-12-01 (#43) — rule 4 also accepts numbers on the line directly after the description, unless that line holds another extracted item's description; a quote from the line of an item that was not extracted can then pass. See "Amendment of 2026-12-01: description above its numbers (#43)" below.
 
+Amended: 2026-12-01 (#49) — a line-item value whose quote is found and matches but is not on its item's line is reported as unplaced, not failed. See "Amendment of 2026-12-01: unplaced values (#49)" below.
+
 ## Context
 
 The source-quote rule (ADR 0007) confirms a value when its quote occurs somewhere in the invoice text and the value follows from it. The review of #9 showed what that still lets through. Its falsification examples, by number:

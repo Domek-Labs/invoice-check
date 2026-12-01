@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #14
 
+Amended: 2026-12-01 (#49) — the per-run summary line also counts `Unplaced (Line not confirmed)` values. See "Amendment of 2026-12-01: unplaced values in the summary line" below.
+
 ## Context
 
 The model proposes, code decides (ADR 0007): no value is shown as valid until a deterministic rule has checked it. That makes the verdict on a *given* model answer reproducible — the same PDF with the same answer gives byte-identical `CheckReportJson.Serialize` output (ADR 0011). It says nothing about whether the model gives the same answer twice. The answer is the one input that is not under the code's control, and every unit test replaces it with a recorded one (`FakeModelClient`). The prompt changes of #32 and #14 (ADR 0011 amendment, ADR 0014 amendment) were made to shape that answer; whether a real model follows them, and does so the same way every time, can only be observed against a real endpoint.
@@ -26,7 +28,7 @@ The input is the synthetic sample invoice `SampleInvoice.Pdf()` (`tests/InvoiceC
 
 The ten `CheckReportJson.Serialize` outputs must be **byte-identical** — the report equality the pipeline already defines (ADR 0011), with nothing looser. `ReportComparison` (`tests/InvoiceCheck.Tests/Live/ReportComparison.cs`) compares each run with run 1. On a difference the failure message names the first differing run and the first JSON path at which it differs, found by walking both documents in order (`Run 4 differs from run 1 at $.values[12].sourceQuote.`); it never prints the model answer or a value.
 
-For every run the test also prints one line with the report status and the count of values per value status — the enum name, with the UI label where it differs: `Run 1: status Valid; values: Pass 27, Fail 0, Missing 1, Unchecked (Not checked) 0`. A stable but poor result (ten identical `NotValid` reports) is then visible, not hidden behind a green test. The documented command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
+For every run the test also prints one line with the report status and the count of values per value status — the enum name, with the UI label where it differs: `Run 1: status Valid; values: Pass 27, Fail 0, Missing 1, Unchecked (Not checked) 0, Unplaced (Line not confirmed) 0` (the last count added by the amendment of 2026-12-01 below). A stable but poor result (ten identical `NotValid` reports) is then visible, not hidden behind a green test. The documented command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
 
 `ReportComparisonTests` tests the helper with plain facts and recorded answers, without the `Live` trait and without network; they run in every test run and in CI.
 
@@ -48,3 +50,11 @@ The CI workflow (`.github/workflows/ci.yml`) sets no `INVOICECHECK_LIVE` and no 
 - Repeatability is measured by hand, per endpoint and model; a result holds for that endpoint and model only.
 - A failure names a run and a JSON path; to see the differing values, run the check in the app and compare the JSON downloads.
 - `LiveFactAttribute`, `RepeatabilityTests`, `ReportComparison` and `ReportComparisonTests` link this ADR.
+
+## Amendment of 2026-12-01: unplaced values in the summary line (#49)
+
+**Context.** #49 added the value status `Unplaced`, shown as `Line not confirmed` (ADR 0011 and ADR 0012, amendments of 2026-12-01). A summary line without it would not add up to the number of values.
+
+**Decision.** The per-run line counts it after `Unchecked`, in enum order, with its UI label: `Run 1: status Valid; values: Pass 27, Fail 0, Missing 1, Unchecked (Not checked) 0, Unplaced (Line not confirmed) 0`. The assertion is unchanged: byte equality of the ten JSON outputs.
+
+**Consequences.** `ReportComparisonTests` asserts the extended line.

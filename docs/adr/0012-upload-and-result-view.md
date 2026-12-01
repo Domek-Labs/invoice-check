@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #11
 
 Amended: 2026-12-01 (#42) — `TaxExemptionNote` is grouped with the totals on the result page and in the CSV export. See the totals list under "Result page" below.
 
+Amended: 2026-12-01 (#49) — a value with status `Unplaced` is shown as `Line not confirmed`, styled like an unchecked value. See "Amendment of 2026-12-01: `Line not confirmed`" below.
+
 ## Context
 
 The pipeline (ADR 0011) turns a PDF into a `CheckReport`, but nothing in the UI reaches it yet. The user should drop one PDF and see at a glance which values hold and which do not, with the evidence next to each value. Four things have to be decided: what the upload accepts and how its limits are enforced, where a report lives between the upload and the result page, how every status is shown so that an unconfirmed value never looks like a confirmed one, and what the user sees when something goes wrong.

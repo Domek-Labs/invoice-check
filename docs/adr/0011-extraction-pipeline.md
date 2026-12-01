@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #9
 
 See also: amendment for #32 under "Prompt file" — the prompt asks for short quotes that support one field, with the limits of `docs/adr/0014-quote-scope.md` filled in from code.
 
+Amended: 2026-12-01 (#49) — new value status `Unplaced` and the verdict step for it. See "Amendment of 2026-12-01: `Unplaced` values" below.
+
 ## Context
 
 The parts exist separately: the PDF text reader (ADR 0008), the model client (ADR 0009), the domain records (ADR 0003) and the rules (ADR 0004–0007). One call has to turn a file into a report in which every value carries its verdict. Three things have to be decided on the way: the shape of the model's answer and how it maps back to the records, what happens when the answer does not fit, and how the report decides a value's status so that the leading decision holds — **the model never has the last word**: nothing is shown as valid that a rule did not positively check.

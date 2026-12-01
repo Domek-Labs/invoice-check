@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #12
 
 Amended by: `docs/adr/0016-base-url-shape.md` (#30): the form also rejects a base URL with a query or fragment; the saving rule below is kept, and a kept configured URL with a query fails at call time.
 
+Amended: 2026-12-01 (#49) — the downloads carry the status `Unplaced` and an `unplaced` array per rule result. See "Amendment of 2026-12-01: unplaced values in the downloads" below.
+
 ## Context
 
 The model endpoint is set by configuration only (ADR 0009). The user must see which endpoint is in use and be able to point the tool at another one without editing files, and the checked values must be usable outside the tool. Four things have to be decided: how a change made in the UI reaches the next model call and how it is undone, how the API key is handled on a page that edits it, what the two download formats look like byte for byte, and how a CSV opened in a spreadsheet tool is kept from running cell content as a formula.

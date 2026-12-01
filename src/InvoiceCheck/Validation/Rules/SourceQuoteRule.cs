@@ -601,7 +601,8 @@ public sealed class SourceQuoteRule : IValidationRule
         // occurrence sharing a raw line with an admissible occurrence of the item's Description,
         // or lying on the raw line directly after the last line of such a Description occurrence
         // when that line holds no admissible occurrence of another item's Description (ADR 0014,
-        // amendment of 2026-12-01). One line only: two lines down still fails. Applies only when
+        // amendment of 2026-12-01). One line only: two lines down is reported as unplaced (ADR 0014,
+        // amendment of 2026-12-01, unplaced values), not confirmed. Applies only when
         // the Description passed ADR 0007 and rules 1 and 2. Every Description that passed
         // ADR 0007 counts as another item's Description, whatever its own later reason, so a
         // doubtful description still blocks the line below it.
