@@ -3,16 +3,17 @@ namespace InvoiceCheck.Validation.Rules;
 /// <summary>
 /// Combines the per-line outcomes of <see cref="LineItemAmountRule"/> and
 /// <see cref="TaxPerRateRule"/> into one <see cref="RuleResult"/>: any failing line → Fail
-/// (every failing line in the reason, the first one in <c>Field</c>); otherwise at least one
-/// checked line → Pass; no checked line → NotApplicable. Line numbers are 1-based in the reason
-/// and in <c>Field</c>.
-/// Decision: docs/adr/0004-arithmetic-rules.md
+/// (every failing line in the reason and in <c>Fields</c>, the first one in <c>Field</c>);
+/// otherwise at least one checked line → Pass; no checked line → NotApplicable. Line numbers are
+/// 1-based in the reason, <c>Field</c> and <c>Fields</c>.
+/// Decision: docs/adr/0004-arithmetic-rules.md,
+/// docs/adr/0007-model-proposes-code-decides.md (<c>Fields</c>)
 /// </summary>
 internal sealed class PerLineCheck(string ruleId, string lineNoun, Func<int, string> fieldOf)
 {
     private readonly List<string> _failures = [];
     private readonly List<string> _skipped = [];
-    private string? _firstFailingField;
+    private readonly List<string> _failingFields = [];
     private int _checked;
 
     /// <summary>Records a line that could not be checked because the named inputs are missing.</summary>
@@ -28,7 +29,7 @@ internal sealed class PerLineCheck(string ruleId, string lineNoun, Func<int, str
             return;
         }
 
-        _firstFailingField ??= fieldOf(index + 1);
+        _failingFields.Add(fieldOf(index + 1));
         _failures.Add($"{lineNoun} {index + 1}: {Amounts.ExpectedFound(computed, found)}");
     }
 
@@ -41,11 +42,11 @@ internal sealed class PerLineCheck(string ruleId, string lineNoun, Func<int, str
 
         if (_failures.Count > 0)
         {
-            return new RuleResult(
+            return RuleResult.ForFields(
                 ruleId,
                 RuleStatus.Fail,
                 $"{_failures.Count} of {Amounts.Count(_checked, lineNoun)} checked wrong{skippedNote}. {string.Join("; ", _failures)}",
-                _firstFailingField);
+                _failingFields);
         }
 
         if (_checked > 0)

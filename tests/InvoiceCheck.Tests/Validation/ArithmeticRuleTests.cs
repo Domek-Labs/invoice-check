@@ -65,8 +65,9 @@ public class ArithmeticRuleTests
             .OrderBy(v => v, StringComparer.Ordinal)
             .ToArray();
 
-        // The arithmetic ids (ADR 0004), the identifier ids (ADR 0005) and the mandatory-fields id (ADR 0006).
-        Assert.Equal(["gross-total", "iban", "line-item-amount", "mandatory-fields", "net-total", "tax-per-rate", "tax-total", "vat-id"], values);
+        // The arithmetic ids (ADR 0004), the identifier ids (ADR 0005), the mandatory-fields id (ADR 0006)
+        // and the source-quote id (ADR 0007).
+        Assert.Equal(["gross-total", "iban", "line-item-amount", "mandatory-fields", "net-total", "source-quote", "tax-per-rate", "tax-total", "vat-id"], values);
     }
 
     [Fact]
@@ -157,6 +158,7 @@ public class ArithmeticRuleTests
         Assert.DoesNotContain("line 2:", result.Reason, StringComparison.Ordinal);
         Assert.StartsWith("2 of 3 lines checked wrong.", result.Reason, StringComparison.Ordinal);
         Assert.Equal("LineItems[1].NetAmount", result.Field);
+        Assert.Equal(["LineItems[1].NetAmount", "LineItems[3].NetAmount"], result.Fields);
     }
 
     [Fact]
@@ -241,6 +243,31 @@ public class ArithmeticRuleTests
         Assert.Equal(RuleStatus.Fail, result.Status);
         Assert.Contains("tax line 1: expected 19.00, found 1900.00", result.Reason, StringComparison.Ordinal);
         Assert.Equal("TaxBreakdown[1].Tax", result.Field);
+        Assert.Equal(["TaxBreakdown[1].Tax"], result.Fields);
+    }
+
+    [Fact]
+    public void TaxPerRateWithTwoFailingTaxLinesListsBothInFields()
+    {
+        var result = Run(new TaxPerRateRule(), WithTaxLines(null,
+            TaxLine(100.00m, 20m, 21.00m),
+            TaxLine(100.00m, 10m, 10.00m),
+            TaxLine(50.00m, 13m, 7.00m)));
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("TaxBreakdown[1].Tax", result.Field);
+        Assert.Equal(["TaxBreakdown[1].Tax", "TaxBreakdown[3].Tax"], result.Fields);
+    }
+
+    [Fact]
+    public void PassingAndSingleFieldResultsLeaveFieldsEmpty()
+    {
+        // Single-field rules name their field in Field only; consumers fall back to Field (ADR 0007).
+        Assert.Empty(Run(new LineItemAmountRule(), Totals(null, null, null, Line(2m, 60.00m, 120.00m))).Fields);
+        var gross = Run(new GrossTotalRule(), Totals(100.00m, 20.00m, 121.00m));
+        Assert.Equal(RuleStatus.Fail, gross.Status);
+        Assert.Equal("GrossTotal", gross.Field);
+        Assert.Empty(gross.Fields);
     }
 
     [Fact]

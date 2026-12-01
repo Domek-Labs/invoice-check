@@ -9,8 +9,10 @@ namespace InvoiceCheck.Validation.Rules;
 /// is checked against the full-invoice list, otherwise against the small-invoice list; above
 /// <see cref="RecipientVatIdLimit"/> the recipient's VAT ID is required as well. A currency other
 /// than EUR is not applicable. One result: <c>Fail</c> lists every missing field path in a fixed
-/// order and names the first one in <c>Field</c>; <c>Field</c> is null on Pass and NotApplicable.
-/// Decision: docs/adr/0006-mandatory-fields-austrian-vat.md
+/// order, in the reason and in <c>Fields</c>, and names the first one in <c>Field</c>;
+/// <c>Field</c> is null and <c>Fields</c> empty on Pass and NotApplicable.
+/// Decision: docs/adr/0006-mandatory-fields-austrian-vat.md,
+/// docs/adr/0007-model-proposes-code-decides.md (<c>Fields</c>)
 /// </summary>
 public sealed class MandatoryFieldsRule : IValidationRule
 {
@@ -83,7 +85,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
         var prefix = $"{(small ? "small invoice" : "full invoice")} ({string.Join("; ", notes)})";
 
         return missing.Count > 0
-            ? new RuleResult(Id, RuleStatus.Fail, $"{prefix}: missing: {string.Join(", ", missing)}.", missing[0])
+            ? RuleResult.ForFields(Id, RuleStatus.Fail, $"{prefix}: missing: {string.Join(", ", missing)}.", missing)
             : new RuleResult(Id, RuleStatus.Pass, $"{prefix}: all mandatory fields present.");
     }
 

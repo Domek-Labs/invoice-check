@@ -359,6 +359,7 @@ public class IdentifierRuleTests
 
         Assert.Equal(RuleStatus.Fail, result.Status);
         Assert.Equal("Recipient.VatId", result.Field);
+        Assert.Equal(["Recipient.VatId"], result.Fields);
         Assert.Equal("Recipient.VatId: check digit wrong.", result.Reason);
         Assert.DoesNotContain("Supplier", result.Reason, StringComparison.Ordinal);
     }
@@ -372,6 +373,7 @@ public class IdentifierRuleTests
 
         Assert.Equal(RuleStatus.Fail, result.Status);
         Assert.Equal("Recipient.Iban", result.Field);
+        Assert.Equal(["Recipient.Iban"], result.Fields);
         Assert.Equal("Recipient.Iban: checksum wrong.", result.Reason);
         Assert.DoesNotContain("Supplier", result.Reason, StringComparison.Ordinal);
     }
@@ -384,9 +386,11 @@ public class IdentifierRuleTests
 
         Assert.Equal(RuleStatus.Fail, vat.Status);
         Assert.Equal("Supplier.VatId", vat.Field);
+        Assert.Equal(["Supplier.VatId", "Recipient.VatId"], vat.Fields);
         Assert.Equal("Supplier.VatId: no country prefix; Recipient.VatId: does not match the DE format.", vat.Reason);
         Assert.Equal(RuleStatus.Fail, iban.Status);
         Assert.Equal("Supplier.Iban", iban.Field);
+        Assert.Equal(["Supplier.Iban", "Recipient.Iban"], iban.Fields);
         Assert.Contains("Recipient.Iban: not an IBAN", iban.Reason, StringComparison.Ordinal);
     }
 
@@ -399,8 +403,10 @@ public class IdentifierRuleTests
         Assert.Equal(RuleStatus.Pass, vat.Status);
         Assert.Equal("Supplier.VatId: AT check digit correct; Recipient.VatId: DE format checked only.", vat.Reason);
         Assert.Null(vat.Field);
+        Assert.Empty(vat.Fields);
         Assert.Equal(RuleStatus.Pass, iban.Status);
         Assert.Equal("Supplier.Iban: checksum and length correct; Recipient.Iban: checksum correct, length not checked for QZ.", iban.Reason);
+        Assert.Empty(iban.Fields);
     }
 
     [Fact]
