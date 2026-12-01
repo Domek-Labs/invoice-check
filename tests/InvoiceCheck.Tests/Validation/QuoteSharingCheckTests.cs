@@ -110,6 +110,45 @@ public class QuoteSharingCheckTests
     }
 
     [Fact]
+    public void AOnePartAddressBesideAMultiPartAddressWhosePartsItDoesNotOverlapIsNotShared()
+    {
+        // The recipient quotes the side-by-side block, which overlaps the supplier's one-part
+        // quote, so a plain quote comparison would fail the pair. The supplier's one range is its
+        // whole quote occurrence; it overlaps none of the recipient's found parts.
+        const string source = "Elm Road 4 Harbour Street 17\n4020 Northtown 80331 Southcity";
+        var lines = new SourceLines(source);
+        var supplier = Address(lines, "Supplier.Address", "Elm Road 4", "Elm Road 4");
+        var recipient = Address(lines, "Recipient.Address", "Harbour Street 17\n80331 Southcity", source);
+
+        Assert.Single(supplier.Placements!);
+        Assert.True(supplier.Admissible.Single().Overlaps(recipient.Admissible.Single()));
+        Assert.Empty(QuoteSharingCheck.Shared([supplier, recipient], _ => false));
+    }
+
+    [Fact]
+    public void AOnePartAddressOverlappingAFoundPartOfAMultiPartAddressIsShared()
+    {
+        // Each quote occurs once, so each address has one placement. The two quotes do not
+        // overlap, but the supplier's one range is the recipient's only occurrence of its second
+        // part, so the pair is shared.
+        const string source = "Harbour Street 17\n4020 Northtown";
+        var lines = new SourceLines(source);
+        var supplier = Address(lines, "Supplier.Address", "4020 Northtown", "4020 Northtown");
+        var recipient = Address(lines, "Recipient.Address", "Harbour Street 17, 4020 Northtown", "Harbour Street 17");
+
+        Assert.Single(supplier.Placements!);
+        Assert.Single(recipient.Placements!);
+        Assert.False(supplier.Admissible.Single().Overlaps(recipient.Admissible.Single()));
+
+        var shared = QuoteSharingCheck.Shared([supplier, recipient], _ => false);
+
+        Assert.Equal([("Supplier.Address", "Recipient.Address"), ("Recipient.Address", "Supplier.Address")], shared);
+        Assert.Equal(
+            ["quote shared with Recipient.Address", "quote shared with Supplier.Address"],
+            shared.Select(pair => QuoteSharingCheck.QuoteSharedWith(pair.Partner)));
+    }
+
+    [Fact]
     public void AnAddressWithAReasonMakesThePairComparedByQuote()
     {
         // The pair would be separate by parts, but the supplier's address already has a reason,
