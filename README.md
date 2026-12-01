@@ -55,6 +55,20 @@ Not checked: whether a VAT ID or IBAN actually exists (no network calls), check 
 
 Decision: `docs/adr/0005-identifier-rules.md`.
 
+## Mandatory-fields rule
+
+The rule `mandatory-fields` (`src/InvoiceCheck/Validation/Rules/MandatoryFieldsRule.cs`) checks that the invoice contains a value for every field § 11 of the Austrian VAT Act (UStG) requires. It checks presence only: an empty or whitespace-only text counts as missing; whether a value is correct is left to the arithmetic and identifier rules.
+
+- **Full invoice** (gross total above EUR 400.00, or gross total missing): supplier and recipient name and address, supplier VAT ID, issue date, invoice number, quantity and description of every line, and net amount, tax rate and tax amount of every tax line. Above EUR 10,000.00 the recipient VAT ID is required too.
+- **Small invoice** (gross total up to EUR 400.00 inclusive): supplier name and address, issue date, quantity and description of every line, a tax rate (on any tax line or line item), and the gross total.
+- A currency other than `EUR` or `€` makes the rule not applicable (the thresholds are in EUR); a missing currency is treated as EUR and the reason says so. A missing gross total is checked as a full invoice without the recipient VAT ID, and the reason says so.
+
+The rule returns one result: `Fail` lists every missing field path in a fixed order (`full invoice (gross total 1200.00): missing: Supplier.VatId, LineItems[2].Quantity.`) and names the first in `Field`; `Pass` names the invoice type that was checked.
+
+Not checked, because the model has no field for it: date of supply or service period, the notes for reverse charge and tax exemptions, and the sequence of invoice numbers across invoices. This is not legal advice. The rule is not yet registered in a running rule set.
+
+Decision: `docs/adr/0006-mandatory-fields-austrian-vat.md`.
+
 ## Tests
 
 `scripts/run-tests.sh [--junit <path>]` is the single command for running the tests, locally and in CI (see `docs/adr/0002-test-entry-point-and-ci.md`). It runs `dotnet test --nologo` for the solution and:

@@ -65,8 +65,8 @@ public class ArithmeticRuleTests
             .OrderBy(v => v, StringComparer.Ordinal)
             .ToArray();
 
-        // The arithmetic ids (ADR 0004) plus the identifier ids (ADR 0005).
-        Assert.Equal(["gross-total", "iban", "line-item-amount", "net-total", "tax-per-rate", "tax-total", "vat-id"], values);
+        // The arithmetic ids (ADR 0004), the identifier ids (ADR 0005) and the mandatory-fields id (ADR 0006).
+        Assert.Equal(["gross-total", "iban", "line-item-amount", "mandatory-fields", "net-total", "tax-per-rate", "tax-total", "vat-id"], values);
     }
 
     [Fact]
