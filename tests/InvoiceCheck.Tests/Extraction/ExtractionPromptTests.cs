@@ -91,6 +91,18 @@ public class ExtractionPromptTests
     }
 
     [Fact]
+    public void TheLoadedPromptAsksForTheTaxExemptionNote()
+    {
+        var prompt = ExtractionPrompts.ExtractInvoice;
+
+        Assert.Contains(
+            "If the invoice states that the supply is exempt from VAT (usually one sentence with a legal reference), put that sentence in `taxExemptionNote`",
+            prompt,
+            StringComparison.Ordinal);
+        Assert.Contains("If the invoice states no exemption, set `taxExemptionNote` to `null`.", prompt, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheLoadedPromptHasNoUnfilledPlaceholder()
     {
         Assert.DoesNotContain("{{", ExtractionPrompts.ExtractInvoice, StringComparison.Ordinal);

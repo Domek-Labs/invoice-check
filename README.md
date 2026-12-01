@@ -36,7 +36,8 @@ This is what makes the output reproducible and auditable: the same PDF with the 
    - one line where possible, never more than 3 lines or 160 characters (the limits of checks 4 and 5 of the source-quote rule, filled in from `SourceQuoteRule`);
    - a quote that supports exactly one field and is never a longer passage that also holds other fields' values. Fields of different kinds may share one printing (on an invoice with one line item whose net amount is printed once, on that item's line, the item's net amount and the net total may both quote that line); two values of the same kind (the supplier's and the recipient's name, address, VAT ID or IBAN) never do;
    - a line item's quantity, unit price and net amount from that item's own line;
-   - each party's values from where they are printed for that party — the supplier's block or footer, the recipient's block — never from the other party's block.
+   - each party's values from where they are printed for that party — the supplier's block or footer, the recipient's block — never from the other party's block;
+   - the sentence stating that the supply is exempt from VAT, if the invoice prints one, as `taxExemptionNote` (else `null`).
 
    The source-quote rule still checks every quote; the prompt only makes a failing quote less likely.
 3. **Map the answer.** `InvoiceSchema` maps the answer to the domain records. Every property is required: an absent property, an unknown property, a wrong type, a date not in `yyyy-MM-dd` or a number out of range makes the answer **unreadable**. A property that is present with `null` is a missing value; a `null` list is empty.
@@ -66,6 +67,7 @@ Money is shown with at least two decimals, quantities and rates as extracted, ne
 ### Domain model and rule contract
 
 - `src/InvoiceCheck/Domain/` holds the invoice records (`Invoice`, `Party`, `LineItem`, `TaxLine`). Every extracted value is an `Extracted<T>`: the value (or `null` when missing) and the quote from the invoice text it came from. Optional fields default to `Extracted<T>.Missing`; money and rates are `decimal`, a tax rate is a percentage (`19` = 19 %).
+- The fields, in walk order (the order of the JSON schema, the report and the source-quote rule): `Number`, `IssueDate`, `Supplier` and `Recipient` (`Name`, `Address`, `VatId`, `Iban`), `Currency`, `TaxExemptionNote`, `LineItems` (`Description`, `Quantity`, `UnitPrice`, `NetAmount`, `TaxRate`), `TaxBreakdown` (`Rate`, `Net`, `Tax`), `NetTotal`, `TaxTotal`, `GrossTotal`. `TaxExemptionNote` is the sentence that states the supply is exempt from VAT, as printed (`This supply is exempt from VAT under § 6 UStG.`); only its presence counts, whether the exemption applies is not judged. The result page and the CSV show it under "Totals". Decision: [ADR 0003, amendment of 2026-12-01](docs/adr/0003-invoice-model-and-rule-contract.md), [ADR 0007, amendment of 2026-12-01](docs/adr/0007-model-proposes-code-decides.md).
 - `src/InvoiceCheck/Validation/` holds the rule contract: a rule implements `IValidationRule` (`Id`, `Description`, `Check(Invoice, string sourceText)`) and returns a `RuleResult` (`Pass`, `Fail` or `NotApplicable` with an English reason). Rules hold no state and read no configuration. `RuleSet` runs every rule once and returns the results ordered by rule id; duplicate ids are rejected.
 - A rule that throws becomes a `Fail` with the fixed reason `The rule could not be completed (internal error).` — the result page and the export never show the exception type or message; the exception is logged at `Error` with the rule id. Decision: [ADR 0015](docs/adr/0015-rule-error-reason.md).
 - A result names the field it is about in `Field`, and every field it concerns in `Fields` (empty by default; when not empty, `Fields[0]` equals `Field`). Rules that can name several fields — `line-item-amount`, `tax-per-rate`, `vat-id`, `iban`, `mandatory-fields`, `source-quote` — list every offending path in `Fields` on `Fail`; the single-field rules `net-total`, `tax-total` and `gross-total` set only `Field`, so a consumer falls back to `Field` when `Fields` is empty.
@@ -90,7 +92,7 @@ The default rule set holds nine rules, one class each in `src/InvoiceCheck/Valid
 | `tax-per-rate` | per tax line: net × rate / 100 = tax | [Arithmetic](#arithmetic-rules) |
 | `net-total` | sum of line net amounts = net total | [Arithmetic](#arithmetic-rules) |
 | `tax-total` | sum of tax-line taxes = tax total | [Arithmetic](#arithmetic-rules) |
-| `gross-total` | net total + tax total = gross total | [Arithmetic](#arithmetic-rules) |
+| `gross-total` | net total + tax total = gross total (net total = gross total for an exempt invoice) | [Arithmetic](#arithmetic-rules) |
 | `vat-id` | VAT IDs of supplier and recipient: Austrian check digit, other EU formats | [Identifiers](#identifier-rules) |
 | `iban` | IBANs of supplier and recipient: mod-97 checksum and EU/EEA country length | [Identifiers](#identifier-rules) |
 | `mandatory-fields` | the fields § 11 of the Austrian VAT Act requires, full or small invoice | [Mandatory fields](#mandatory-fields-rule) |
@@ -101,7 +103,7 @@ The default rule set holds nine rules, one class each in `src/InvoiceCheck/Valid
 These rules recompute the invoice's numbers instead of trusting the extracted ones. All amounts are `decimal`. The computed value is rounded to two decimals (midpoint away from zero) and may differ from the found value by at most 0.01.
 
 - The per-line rules (`line-item-amount`, `tax-per-rate`) return one result for all lines: `Fail` lists every failing line (1-based), `Pass` counts skipped lines, `NotApplicable` when no line could be checked.
-- A missing input makes a totals rule `NotApplicable`; it never counts as zero.
+- A missing input makes a totals rule `NotApplicable`; it never counts as zero — with one exception: when the tax total is missing, the tax breakdown is empty and a tax exemption note is present, `gross-total` counts the tax as zero and checks net total = gross total (`Gross total matches net total; no tax (tax exemption note).` or `Gross total: expected 100.00, found 110.00 (no tax: tax exemption note).`). Without the note a missing tax total stays unknown. `tax-total` and `tax-per-rate` stay `NotApplicable` for an exempt invoice. Decision: [ADR 0004, amendment of 2026-12-01](docs/adr/0004-arithmetic-rules.md).
 - Reasons use a dot and two decimals in any culture: `expected 120.00, found 121.00`.
 
 Decision: [ADR 0004](docs/adr/0004-arithmetic-rules.md).
@@ -130,9 +132,11 @@ Decision: [ADR 0005](docs/adr/0005-identifier-rules.md).
 - A currency other than `EUR`, `€`, `Euro` or `Euros` (any case, see [Currencies](#currencies)) makes the rule not applicable (the thresholds are in EUR); a missing currency is treated as EUR and the reason says so. A missing gross total is checked as a full invoice without the recipient VAT ID, and the reason says so.
 - A line without a quantity is accepted when it has a description and a net amount: a flat fee or a fixed-price service is often printed without a quantity, and § 11 UStG asks only for the kind and scope of a service. The rule cannot tell goods from services, so every such line is named in the reason, after the other notes: `full invoice (gross total 1200.00; quantity not printed on line 1, accepted as a service with description and amount): all mandatory fields present.` The note appears on `Fail` too. A line without a quantity and without a net amount is still reported as `LineItems[<n>].Quantity` missing. Decision: [ADR 0006, amendment of 2026-12-01](docs/adr/0006-mandatory-fields-austrian-vat.md).
 
+- A VAT-exempt invoice prints a note instead of a tax breakdown. When `TaxExemptionNote` is present and the tax breakdown is empty, the tax breakdown is not required on a full invoice and the tax rate is not required on a small invoice; the reason says so: `full invoice (gross total 500.00; tax exemption note instead of tax breakdown): all mandatory fields present.` A note beside a non-empty tax breakdown changes nothing, and a full invoice still needs the supplier VAT ID. Decision: [ADR 0006, amendment of 2026-12-01](docs/adr/0006-mandatory-fields-austrian-vat.md).
+
 The rule returns one result: `Fail` lists every missing field path in a fixed order (`full invoice (gross total 1200.00): missing: Supplier.VatId, LineItems[2].Quantity.`) and names the first in `Field`; `Pass` names the invoice type that was checked.
 
-Not checked, because the model has no field for it: date of supply or service period, the notes for reverse charge and tax exemptions, and the sequence of invoice numbers across invoices.
+Not checked, because the model has no field for it: date of supply or service period, the notes for reverse charge and intra-Community supplies, and the sequence of invoice numbers across invoices. The tax exemption note is checked for presence only.
 
 Decision: [ADR 0006](docs/adr/0006-mandatory-fields-austrian-vat.md).
 
@@ -352,7 +356,7 @@ INVOICECHECK_LIVE=1 dotnet test --nologo --filter Category=Live --logger "consol
 ```
 
 - It checks the synthetic sample invoice (`SampleInvoice.Pdf()`) ten times through the real pipeline and asserts that the ten serialised reports are **byte-identical**. On a difference it names the first differing run and the first differing JSON path (`Run 4 differs from run 1 at $.values[12].sourceQuote.`), never the model's answer.
-- For every run it prints the report status and the count per value status (`Run 1: status Valid; values: Pass 27, Fail 0, Missing 0, Unchecked (Not checked) 0`), so a stable but poor result is visible too. The command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
+- For every run it prints the report status and the count per value status (`Run 1: status Valid; values: Pass 27, Fail 0, Missing 1, Unchecked (Not checked) 0`), so a stable but poor result is visible too. The command passes `--logger "console;verbosity=detailed"` because xUnit shows test output only on failure at default verbosity.
 - The endpoint comes from the `INVOICECHECK_MODEL__*` environment variables only; `appsettings.json` is not read. With `INVOICECHECK_LIVE=1` but no base URL or model, the test fails with the message naming the missing key (`Model:BaseUrl is not set`).
 - Without `INVOICECHECK_LIVE` set to exactly `1`, the test is skipped: `dotnet test --nologo` and `scripts/run-tests.sh` report it as skipped and make no network call. It never runs in CI.
 
@@ -369,7 +373,7 @@ A pass holds for that endpoint and model only. Decision: [ADR 0018](docs/adr/001
 invoice-check is a careful second pair of eyes, not a guarantee.
 
 - **No OCR.** PDFs need a text layer; scanned invoices are rejected (`NoTextLayerException`).
-- **Austrian VAT rules for mandatory fields.** `mandatory-fields` applies § 11 UStG with thresholds in EUR; other currencies make it not applicable, and other countries' rules are not checked. Date of supply or service period, the notes for reverse charge and tax exemptions, and the sequence of invoice numbers are not checked.
+- **Austrian VAT rules for mandatory fields.** `mandatory-fields` applies § 11 UStG with thresholds in EUR; other currencies make it not applicable, and other countries' rules are not checked. Date of supply or service period, the notes for reverse charge and intra-Community supplies, whether a cited tax exemption applies, and the sequence of invoice numbers are not checked.
 - **Identifiers are checked for form, not existence.** No network lookup of VAT IDs or IBANs; check digits of other member states' VAT IDs, national account check digits, BIC and whether the IBAN's country matches the supplier's are not checked.
 - **Quotes are matched as text.** The source-quote rule makes a quote short, local and owned by one field, but it cannot know what a field means on the page. These still pass the source-quote rule:
   - a value from the right line but the wrong column (the unit price given as the net amount), or a value cut short (`Sample` from `Sample Supplier Ltd`);

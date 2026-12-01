@@ -131,6 +131,45 @@ public class InvoiceSchemaTests
         Assert.Empty(invoice.LineItems);
     }
 
+    // ---- tax exemption note (ADR 0003, amendment of 2026-12-01) -------------------------
+
+    [Fact]
+    public void TheTaxExemptionNoteIsANullableTextRightAfterTheCurrency()
+    {
+        var root = JsonNode.Parse(InvoiceSchema.Json)!;
+        var keys = root["properties"]!.AsObject().Select(p => p.Key).ToList();
+        var required = root["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
+
+        Assert.Equal(keys.IndexOf("currency") + 1, keys.IndexOf("taxExemptionNote"));
+        Assert.Equal(required.IndexOf("currency") + 1, required.IndexOf("taxExemptionNote"));
+        var note = root["properties"]!["taxExemptionNote"]!;
+        Assert.Equal(["object", "null"], note["type"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(["value", "sourceQuote"], note["properties"]!.AsObject().Select(p => p.Key));
+        Assert.Equal(["string", "null"], note["properties"]!["value"]!["type"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(["string", "null"], note["properties"]!["sourceQuote"]!["type"]!.AsArray().Select(n => n!.GetValue<string>()));
+        Assert.Equal(root["properties"]!["currency"]!.ToJsonString(), note.ToJsonString());
+    }
+
+    [Fact]
+    public void ATaxExemptionNoteMapsToTheInvoiceAndNullMapsToMissing()
+    {
+        const string text = "This supply is exempt from VAT under § 6 UStG.";
+        var answer = SampleInvoice.Answer();
+        answer["taxExemptionNote"] = new JsonObject { ["value"] = text, ["sourceQuote"] = text };
+
+        Assert.Equal(new Extracted<string?>(text, text), Readable(answer).TaxExemptionNote);
+        Assert.Same(Extracted<string?>.Missing, Readable(SampleInvoice.Answer()).TaxExemptionNote);
+    }
+
+    [Fact]
+    public void AnAnswerWithoutTheTaxExemptionNoteIsUnreadable()
+    {
+        var answer = SampleInvoice.Answer();
+        answer.Remove("taxExemptionNote");
+
+        Assert.Equal("$.taxExemptionNote: required property missing", Unreadable(answer));
+    }
+
     // ---- unreadable answers ----------------------------------------------------------------
 
     [Fact]

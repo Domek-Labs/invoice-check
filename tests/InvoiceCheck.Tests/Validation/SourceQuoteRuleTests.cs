@@ -57,6 +57,31 @@ public class SourceQuoteRuleTests
     }
 
     [Fact]
+    public void TaxExemptionNoteWithQuoteInTheTextPasses()
+    {
+        const string note = "This supply is exempt from VAT under § 6 UStG.";
+        var invoice = new Invoice([]) { TaxExemptionNote = Str(note, note) };
+
+        var result = Check(invoice, $"Net total 100,00\n{note}\nGross total 100,00");
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Equal("1 value checked; every quote found in the document and matching its value.", result.Reason);
+    }
+
+    [Fact]
+    public void TaxExemptionNoteWithQuoteNotInTheTextFails()
+    {
+        const string note = "This supply is exempt from VAT under § 6 UStG.";
+        var invoice = new Invoice([]) { TaxExemptionNote = Str(note, note) };
+
+        var result = Check(invoice, "Net total 100,00\nGross total 100,00");
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("TaxExemptionNote: quote not found in document", result.Reason);
+        Assert.Equal(["TaxExemptionNote"], result.Fields);
+    }
+
+    [Fact]
     public void QuoteInTheTextThatDoesNotMatchTheValueFails()
     {
         var result = Gross(121.00m, "Total EUR 120,00", "Total EUR 120,00");

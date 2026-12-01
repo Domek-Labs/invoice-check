@@ -467,6 +467,75 @@ public class ArithmeticRuleTests
         Assert.Equal(expected, result.Status);
     }
 
+    // ---- gross-total with a tax exemption note (ADR 0004, amendment of 2026-12-01) --------
+
+    private static Invoice Exempt(decimal? net, decimal? gross, string? note = "This supply is exempt from VAT under § 6 UStG.") =>
+        Totals(net, null, gross) with
+        {
+            TaxExemptionNote = note is null ? Extracted<string?>.Missing : new Extracted<string?>(note, note),
+        };
+
+    [Fact]
+    public void GrossTotalWithExemptionNotePassesWhenNetEqualsGross()
+    {
+        var result = Run(new GrossTotalRule(), Exempt(100.00m, 100.00m));
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Equal("Gross total matches net total; no tax (tax exemption note).", result.Reason);
+        Assert.Equal("GrossTotal", result.Field);
+    }
+
+    [Fact]
+    public void GrossTotalWithExemptionNoteFailsWhenNetDiffersFromGross()
+    {
+        var result = Run(new GrossTotalRule(), Exempt(100.00m, 110.00m));
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Contains("expected 100.00, found 110.00 (no tax: tax exemption note)", result.Reason, StringComparison.Ordinal);
+        Assert.Equal("Gross total: expected 100.00, found 110.00 (no tax: tax exemption note).", result.Reason);
+        Assert.Equal("GrossTotal", result.Field);
+    }
+
+    [Fact]
+    public void GrossTotalWithExemptionNoteIsNotApplicableWithoutNetTotal()
+    {
+        var result = Run(new GrossTotalRule(), Exempt(null, 100.00m));
+
+        Assert.Equal(RuleStatus.NotApplicable, result.Status);
+        Assert.Equal("Missing: net total.", result.Reason);
+    }
+
+    [Fact]
+    public void GrossTotalWithoutExemptionNoteAndWithoutTaxTotalStaysNotApplicable()
+    {
+        var result = Run(new GrossTotalRule(), Exempt(100.00m, 100.00m, note: null));
+
+        Assert.Equal(RuleStatus.NotApplicable, result.Status);
+        Assert.Equal("Missing: tax total.", result.Reason);
+    }
+
+    [Fact]
+    public void GrossTotalWithExemptionNoteBesideATaxBreakdownStaysNotApplicable()
+    {
+        var invoice = Exempt(100.00m, 100.00m) with { TaxBreakdown = [TaxLine(100.00m, 20m, 20.00m)] };
+
+        var result = Run(new GrossTotalRule(), invoice);
+
+        Assert.Equal(RuleStatus.NotApplicable, result.Status);
+        Assert.Equal("Missing: tax total.", result.Reason);
+    }
+
+    [Fact]
+    public void GrossTotalWithExemptionNoteAndATaxTotalChecksNetPlusTax()
+    {
+        var invoice = Exempt(100.00m, 100.00m) with { TaxTotal = V(20.00m) };
+
+        var result = Run(new GrossTotalRule(), invoice);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("Gross total: expected 120.00, found 100.00 (net total plus tax total).", result.Reason);
+    }
+
     // ---- culture -------------------------------------------------------------------------
 
     [Fact]

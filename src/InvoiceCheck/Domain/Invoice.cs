@@ -28,6 +28,15 @@ public sealed record Invoice(IReadOnlyList<LineItem> LineItems)
     /// <summary>Currency as printed or as an ISO 4217 code, e.g. "EUR".</summary>
     public Extracted<string?> Currency { get; init; } = Extracted<string?>.Missing;
 
+    /// <summary>
+    /// The sentence stating that the supply is exempt from VAT, as printed (e.g. with its legal
+    /// reference). Presence only: code never judges whether the exemption applies. With an empty
+    /// <see cref="TaxBreakdown"/> it stands in for the tax breakdown (mandatory fields) and lets
+    /// the gross total be checked against the net total with no tax.
+    /// Decision: docs/adr/0003-invoice-model-and-rule-contract.md (amendment of 2026-12-01)
+    /// </summary>
+    public Extracted<string?> TaxExemptionNote { get; init; } = Extracted<string?>.Missing;
+
     /// <summary>Tax breakdown, one line per rate. Empty when none was extracted.</summary>
     public IReadOnlyList<TaxLine> TaxBreakdown { get; init; } = [];
 

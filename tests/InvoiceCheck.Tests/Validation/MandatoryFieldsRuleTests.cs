@@ -423,6 +423,100 @@ public class MandatoryFieldsRuleTests
             result.Reason);
     }
 
+    // ---- tax exemption note (ADR 0006, amendment of 2026-12-01) ---------------------------
+
+    private const string ExemptionNote = "This supply is exempt from VAT under § 6 UStG.";
+
+    [Fact]
+    public void FullInvoiceWithExemptionNoteAndNoTaxBreakdownPassesWithANote()
+    {
+        var invoice = Full() with { TaxBreakdown = [], TaxExemptionNote = S(ExemptionNote) };
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.Equal(
+            "full invoice (gross total 1200.00; tax exemption note instead of tax breakdown): all mandatory fields present.",
+            result.Reason);
+    }
+
+    [Fact]
+    public void FullInvoiceWithoutExemptionNoteAndNoTaxBreakdownStillMissesTheBreakdown()
+    {
+        var result = Check(Full() with { TaxBreakdown = [], TaxExemptionNote = Extracted<string?>.Missing });
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("full invoice (gross total 1200.00): missing: TaxBreakdown.", result.Reason);
+    }
+
+    [Fact]
+    public void WhitespaceExemptionNoteDoesNotReplaceTheBreakdown()
+    {
+        var result = Check(Full() with { TaxBreakdown = [], TaxExemptionNote = S("   ") });
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.EndsWith("missing: TaxBreakdown.", result.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain(MandatoryFieldsRule.ExemptionNoteText, result.Reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExemptionNoteBesideANonEmptyBreakdownChangesNothing()
+    {
+        var withNote = Full() with { TaxExemptionNote = S(ExemptionNote) };
+        var incomplete = WithTaxLine(withNote, 0, t => t with { Tax = Extracted<decimal?>.Missing });
+
+        Assert.Equal(Check(Full()), Check(withNote));
+        Assert.DoesNotContain(MandatoryFieldsRule.ExemptionNoteText, Check(withNote).Reason, StringComparison.Ordinal);
+        var result = Check(incomplete);
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("full invoice (gross total 1200.00): missing: TaxBreakdown[1].Tax.", result.Reason);
+    }
+
+    [Fact]
+    public void ExemptFullInvoiceStillRequiresTheSupplierVatId()
+    {
+        var invoice = Full() with
+        {
+            TaxBreakdown = [],
+            TaxExemptionNote = S(ExemptionNote),
+            Supplier = Full().Supplier with { VatId = Extracted<string?>.Missing },
+        };
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal(
+            "full invoice (gross total 1200.00; tax exemption note instead of tax breakdown): missing: Supplier.VatId.",
+            result.Reason);
+    }
+
+    [Fact]
+    public void SmallInvoiceWithExemptionNoteAndNoRateDoesNotMissTheTaxRate()
+    {
+        var invoice = WithLine(Small(), 0, l => l with { TaxRate = Extracted<decimal?>.Missing }) with { TaxExemptionNote = S(ExemptionNote) };
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Pass, result.Status);
+        Assert.DoesNotContain(MandatoryFieldsRule.TaxRateField, result.Fields);
+        Assert.Equal("small invoice (gross total 120.00; tax exemption note instead of tax breakdown): all mandatory fields present.", result.Reason);
+    }
+
+    [Fact]
+    public void SmallInvoiceWithExemptionNoteBesideATaxBreakdownWithoutRateStillMissesTheTaxRate()
+    {
+        var invoice = WithLine(Small(), 0, l => l with { TaxRate = Extracted<decimal?>.Missing }) with
+        {
+            TaxExemptionNote = S(ExemptionNote),
+            TaxBreakdown = [new TaxLine { Net = D(100.00m), Tax = D(20.00m) }],
+        };
+
+        var result = Check(invoice);
+
+        Assert.Equal(RuleStatus.Fail, result.Status);
+        Assert.Equal("small invoice (gross total 120.00): missing: TaxRate.", result.Reason);
+    }
+
     // ---- thresholds ----------------------------------------------------------------------
 
     [Fact]

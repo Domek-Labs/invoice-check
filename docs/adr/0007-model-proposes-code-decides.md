@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #6
 
 See also: ADR 0014 (`docs/adr/0014-quote-scope.md`) narrows what counts as a supporting quote — length, line span, no occurrence shared between fields of the same kind, line items on their own line. Its amendment of 2026-12-01 (#41) replaces check 3 for `Supplier.Address` and `Recipient.Address`: the quote must contain only the first part of the address, and the further parts must occur near it ([address parts](0014-quote-scope.md#amendment-of-2026-12-01-address-parts-41)).
 
+Amended: 2026-12-01 (#42) — the walk lists `TaxExemptionNote` right after `Currency`. See "Amendment of 2026-12-01: tax exemption note in the walk" below.
+
 ## Context
 
 A language model can return a plausible value that is not in the invoice at all. The arithmetic, identifier and mandatory-fields rules (ADR 0004–0006) cannot catch that: an invented gross total that happens to add up, or an invented IBAN with a correct checksum, passes them. What the model cannot fake as easily is a verbatim passage of the document. Requiring a quote for every value and checking both that the quote occurs in the text and that the value follows from the quote turns invention into a detectable failure.
@@ -18,7 +20,7 @@ The UI and the export show a verdict per value, so a rule that concerns several 
 
 ### Which values, in which order
 
-Every `Extracted<T>` whose value is present, in this fixed order: `Number`, `IssueDate`, `Supplier.*` and `Recipient.*` (`Name`, `Address`, `VatId`, `Iban`), `Currency`, `LineItems[i].*` (`Description`, `Quantity`, `UnitPrice`, `NetAmount`, `TaxRate`), `TaxBreakdown[i].*` (`Rate`, `Net`, `Tax`), `NetTotal`, `TaxTotal`, `GrossTotal`. Indices are 1-based.
+Every `Extracted<T>` whose value is present, in this fixed order: `Number`, `IssueDate`, `Supplier.*` and `Recipient.*` (`Name`, `Address`, `VatId`, `Iban`), `Currency`, `TaxExemptionNote` (amendment of 2026-12-01, tax exemption note, below), `LineItems[i].*` (`Description`, `Quantity`, `UnitPrice`, `NetAmount`, `TaxRate`), `TaxBreakdown[i].*` (`Rate`, `Net`, `Tax`), `NetTotal`, `TaxTotal`, `GrossTotal`. Indices are 1-based.
 
 - A value of `null` is missing and skipped, even if it carries a quote.
 - **An empty text value counts as missing, the same as `null`.** It is skipped, so no quote check applies to it and it is not a `Fail` of this rule. Without this an empty value would be trivially contained in every quote. A whitespace-only text value is treated the same way, for the same reason and in line with the mandatory-fields rule (ADR 0006), which counts empty and whitespace-only text as missing; whether a missing value is allowed is that rule's concern.
@@ -118,3 +120,9 @@ Issue: #39. Invoices often state the currency as a word in a sentence (`Prices i
 - `TextNormalizer` is public, so extraction and UI can normalise the same way.
 - The UI and export read `Fields` (falling back to `Field`) to show a verdict per value.
 - The rule is not yet registered in a running rule set.
+
+## Amendment of 2026-12-01: tax exemption note in the walk (#42)
+
+The walk (`InvoiceValues.Walk`) lists the new field `TaxExemptionNote` (ADR 0003, amendment of 2026-12-01) right after `Currency`, with kind `Text` and path `TaxExemptionNote`. So `source-quote` checks it like every text value (the normalised value is contained in the normalised quote, the quote occurs in the text, rules of ADR 0014 apply), and a note whose quote is not in the text fails with `TaxExemptionNote: quote not found in document`. A missing note is a missing value, skipped by this rule like every other. The position matches the property order of the JSON schema.
+
+**Alternatives.** Placing it before `NetTotal` next to the totals: the walk order and the schema order would differ for no gain; the result page groups the note under "Totals" by path anyway.
