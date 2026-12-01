@@ -2,7 +2,7 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #6
 
-See also: ADR 0014 (`docs/adr/0014-quote-scope.md`) narrows what counts as a supporting quote — length, line span, no occurrence shared between fields of the same kind, line items on their own line.
+See also: ADR 0014 (`docs/adr/0014-quote-scope.md`) narrows what counts as a supporting quote — length, line span, no occurrence shared between fields of the same kind, line items on their own line. Its amendment of 2026-12-01 (#41) replaces check 3 for `Supplier.Address` and `Recipient.Address`: the quote must contain only the first part of the address, and the further parts must occur near it ([address parts](0014-quote-scope.md#amendment-of-2026-12-01-address-parts-41)).
 
 ## Context
 
@@ -43,7 +43,7 @@ Unicode NFKC (resolves ligatures and compatibility spaces such as the non-breaki
 
   Thousands separators are one character throughout, different from the decimal point, with a first group of 1–3 digits not starting with `0` and further groups of exactly 3 digits. So `1.234,56` and `1,234.56` and `1 234,56` are 1234.56, `1.234.567` is 1234567, `-12,50` is −12.50, and `12,50` is never 1250. **A single separator followed by exactly three digits is ambiguous** (`1,234`, `1.234`): both readings, 1234 and 1.234, are candidates. Because a space may separate thousands, a run like `2 10,00` may join two numbers; every contiguous sequence of its space-separated parts is a candidate as well (`2`, `10,00`). Currency symbols, codes and `%` around a number are simply not part of it (`EUR 1.234,56`, `19 %`). Parsing uses `CultureInfo.InvariantCulture` and ordinal regular expressions, never the current culture.
 - **Dates** (`DateOnly`): `d.M.yyyy`, `yyyy-MM-dd` and `d/M/yyyy`; every valid date in the quote is a candidate. `d/M/yyyy` is read day first; month names and two-digit years are out of scope.
-- **Strings**: the normalised value is contained in the normalised quote (ordinal). For `VatId` and `Iban`, all whitespace is removed from both first, because identifiers are printed in groups (`QZ00 1234 5678 9012 3456`).
+- **Strings**: the normalised value is contained in the normalised quote (ordinal). For `VatId` and `Iban`, all whitespace is removed from both first, because identifiers are printed in groups (`QZ00 1234 5678 9012 3456`). Exception: `Supplier.Address` and `Recipient.Address` are matched part by part per the ADR 0014 amendment of 2026-12-01 (#41) ([address parts](0014-quote-scope.md#amendment-of-2026-12-01-address-parts-41)).
 - **Currency.** `Invoice.Currency` holds the currency as printed or as an ISO 4217 code (ADR 0003), while invoices often print a symbol. A small fixed table maps printed forms to ISO codes:
 
   | Printed | ISO code |

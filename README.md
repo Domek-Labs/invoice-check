@@ -160,7 +160,7 @@ Checks 5a, 6 and 7 use only occurrences within 3 lines. Check 7 asks only for on
 
 - **Numbers:** every number in the quote is a candidate. German and English formats are both read (`1.234,56`, `1,234.56`, `1 234,56`); a single separator followed by exactly three digits (`1,234`) is read both ways. Currency symbols, codes and `%` around a number are ignored. The current culture is never used.
 - **Dates:** `d.M.yyyy`, `yyyy-MM-dd` and `d/M/yyyy`.
-- **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches.
+- **Text:** the value must be contained in the quote; for VAT IDs and IBANs whitespace is ignored on both sides, so an IBAN printed in groups of four matches; an address (`Supplier.Address`, `Recipient.Address`) is matched part by part instead (see Address parts above).
 - **Currency:** see [Currencies](#currencies) below; any currency not in its tables must appear literally.
 
 One result: `Fail` lists every offending path with its reason (`Supplier.Iban: quote not found in document; GrossTotal: value does not match its quote`) and fills `Field` and `Fields`; `Pass` says how many values were checked; `NotApplicable` (`no extracted values`) when nothing was extracted.
