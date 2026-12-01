@@ -11,7 +11,7 @@ public enum ReportStatus
     /// <summary>
     /// No rule failed and every present value is <c>Pass</c> or <c>Unplaced</c>; none is
     /// <c>Unchecked</c>. An <c>Unplaced</c> value passed the quote and arithmetic checks, only its
-    /// line was not confirmed (docs/adr/0011-extraction-pipeline.md, amendment of 2026-12-01).
+    /// line was not confirmed (docs/adr/0011-extraction-pipeline.md, unplaced values).
     /// </summary>
     Valid,
 
@@ -114,7 +114,7 @@ public sealed record CheckReport
     /// present value is <c>Pass</c> or <c>Unplaced</c>.
     /// <c>NotApplicable</c> results, missing values and unplaced values do not fail a report by
     /// themselves (the mandatory-fields rule decides which values are required).
-    /// Decision: docs/adr/0011-extraction-pipeline.md (amendment of 2026-12-01: <c>Unplaced</c>)
+    /// Decision: docs/adr/0011-extraction-pipeline.md (<c>Unplaced</c>)
     /// </summary>
     public static CheckReport Checked(Invoice invoice, string sourceText, IReadOnlyList<RuleResult> results)
     {

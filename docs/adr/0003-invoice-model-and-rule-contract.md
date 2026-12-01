@@ -10,6 +10,8 @@ Amended: 2026-12-01 (#43) — new field `LineItem.Unit`. See "Amendment of 2026-
 
 Amended: 2026-12-01 (#49) — new property `RuleResult.Unplaced` for values found and matched but not placed on their item's line. See "Amendment of 2026-12-01: unplaced paths in a rule result" below.
 
+Amended: 2026-12-01 (#55) — no `IValidationRule.Description`, one `RuleSet` constructor, and no guard against a `null` result or a result under another rule's id. See "Amendment of 2026-12-01: a smaller rule contract (#55)" below.
+
 Amended by: `docs/adr/0015-rule-error-reason.md` — a rule that throws now yields a `Fail` with a fixed reason; the exception type and message are logged, not shown. The reason format quoted under "RuleSet" below is superseded.
 
 ## Context
@@ -22,12 +24,12 @@ Extraction and every validation rule need one shared shape for an invoice and on
 - **One form for optional fields:** a field is never `null` itself. Each optional field is a non-null `Extracted<T>` that defaults to `Extracted<T>.Missing` (no value, no quote). The type argument is always the nullable form — `Extracted<string?>`, `Extracted<decimal?>`, `Extracted<DateOnly?>` — so "missing" is `Value == null` for reference and value types alike, and `0` is a value. Parties default to `Party.Empty` (all fields missing); lists (`LineItems`, `TaxBreakdown`) are never null and may be empty. Only `LineItems` is required at construction.
 - **Types:** `decimal` for money, quantities and rates; `DateOnly` for the issue date; `string` for currency, VAT ID and IBAN.
 - **Tax rate is a percentage:** `19` means 19 %, not `0.19`. This matches how invoices print rates and keeps quotes and values comparable.
-- **Rule contract** (`src/InvoiceCheck/Validation/`): `IValidationRule` with `Id`, `Description` and `RuleResult Check(Invoice invoice, string sourceText)`. Rules get nothing else — no configuration, no I/O — and hold no state. `RuleResult` carries `RuleId`, `Status` (`Pass`, `Fail`, `NotApplicable`), an English `Reason` and an optional `Field`.
+- **Rule contract** (`src/InvoiceCheck/Validation/`): `IValidationRule` with `Id` and `RuleResult Check(Invoice invoice, string sourceText)` (*amended:* `Description` removed, see below). Rules get nothing else — no configuration, no I/O — and hold no state. `RuleResult` carries `RuleId`, `Status` (`Pass`, `Fail`, `NotApplicable`), an English `Reason` and an optional `Field`.
 - **RuleSet:**
   - runs every rule exactly once and returns one result per rule, ordered by rule id with `StringComparer.Ordinal`, so the order never depends on culture or registration order;
   - rejects duplicate ids (ordinal, so `a` and `A` are distinct), empty ids and null rules with an `ArgumentException` at construction — a duplicate id would make results ambiguous;
   - turns a rule that throws into a `Fail` result with that rule's id; every `Exception` is caught and the run continues. *Amended by ADR 0015:* the reason was originally built from the exception type and message; it is now the fixed text `The rule could not be completed (internal error).` and the exception is logged instead;
-  - turns a result that is `null` or carries another rule's id into a `Fail` for the rule that produced it, so each result is attributable to exactly one rule.
+  - turns a result that is `null` or carries another rule's id into a `Fail` for the rule that produced it, so each result is attributable to exactly one rule. *Amended (#55):* this guard is removed, see below.
 
 ## Alternatives
 
@@ -89,3 +91,20 @@ Extraction and every validation rule need one shared shape for an invoice and on
 **Alternatives.** A separate status per path inside `Fields` (changes the meaning of `Fields` for every consumer). An extra `RuleStatus` such as `Warn` (one result covers many values; most of them passed, and a rule-level status cannot say which). Rejected.
 
 **Consequences.** `CheckReport` reads `Unplaced` for its verdict step (ADR 0011, amendment of 2026-12-01) and the JSON export writes it (ADR 0013, amendment of 2026-12-01).
+
+## Amendment of 2026-12-01: a smaller rule contract (#55)
+
+**Context.** `IValidationRule.Description` had nine implementations and no reader. `RuleSet` had two constructors, kept its rules both as an array and as a read-only view, and guarded every run against a rule returning `null` or a result under another id. The application has nine in-house rules; those guards caught nothing a test could not catch first.
+
+**Decision.**
+
+- `IValidationRule` is `Id` and `Check(Invoice, string sourceText)`. `Description` is removed from the contract and from every rule.
+- `RuleSet` has one constructor, `RuleSet(IEnumerable<IValidationRule> rules, ILogger<RuleSet> logger)`; a null logger is rejected. It keeps the rules in one read-only list.
+- At construction it still rejects a null rule, an empty or whitespace id and a duplicate id with an `ArgumentException`: the rule list is configuration, the checks run once per start and cost nothing.
+- The run-time guards against a `null` result and a result under another id are removed. A rule returning either is a programming error; `RuleSetTests` runs every rule of `DefaultRules` on a full and on an empty invoice and asserts a non-null result under the rule's own id.
+- The exception handling of ADR 0015 is unchanged.
+- `DefaultRules.Create(ILogger<RuleSet>? logger = null)` builds the one rule set; the application passes its logger, so `Program.cs` creates one `RuleSet`. Without a logger nothing is logged (tests).
+
+**Alternatives.** Keeping `Description` for a future rule list in the UI: no such view is planned, and a description that nothing reads drifts unnoticed. Keeping the run-time guards: they turned a programming error into a `Fail` the user would see and could not act on; a test is the right place.
+
+**Consequences.** A new rule implements two members. A rule that returns `null` or a wrong id fails the test above instead of producing a guarded `Fail` at run time.

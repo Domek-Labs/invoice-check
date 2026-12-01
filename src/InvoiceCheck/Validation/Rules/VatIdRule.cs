@@ -60,9 +60,6 @@ public sealed class VatIdRule : IValidationRule
     public string Id => RuleIds.VatId;
 
     /// <inheritdoc />
-    public string Description => "Supplier and recipient VAT IDs have a valid format; Austrian VAT IDs also a correct check digit.";
-
-    /// <inheritdoc />
     public RuleResult Check(Invoice invoice, string sourceText)
     {
         ArgumentNullException.ThrowIfNull(invoice);

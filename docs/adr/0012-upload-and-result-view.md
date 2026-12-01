@@ -6,6 +6,8 @@ Amended: 2026-12-01 (#42) — `TaxExemptionNote` is grouped with the totals on t
 
 Amended: 2026-12-01 (#49) — a value with status `Unplaced` is shown as `Line not confirmed`, styled like an unchecked value. See "Amendment of 2026-12-01: `Line not confirmed`" below.
 
+Amended: 2026-12-01 (#55) — the page and the reader share one PDF header check (`%PDF-` at byte 0), and the upload is held in memory once. See the PDF check under "Upload: one PDF, at most 10 MB" below and ADR 0008, "Amendment of 2026-12-01: one PDF header check (#55)".
+
 ## Context
 
 The pipeline (ADR 0011) turns a PDF into a `CheckReport`, but nothing in the UI reaches it yet. The user should drop one PDF and see at a glance which values hold and which do not, with the evidence next to each value. Four things have to be decided: what the upload accepts and how its limits are enforced, where a report lives between the upload and the result page, how every status is shown so that an unconfirmed value never looks like a confirmed one, and what the user sees when something goes wrong.
@@ -18,7 +20,7 @@ The pipeline (ADR 0011) turns a PDF into a `CheckReport`, but nothing in the UI 
 
 - **Size.** The handler rejects `file.Length > 10 × 1024 × 1024` (`IndexModel.MaxFileBytes`) with HTTP 400 and `The file is larger than 10 MB.` The check is on the server; the browser's `accept` attribute is only a convenience.
 - **Server limits as a guard.** `FormOptions.MultipartBodyLengthLimit` and Kestrel's `MaxRequestBodySize` are set in `Program.cs` to 10 MB plus 1 MB headroom (`IndexModel.RequestLimitBytes`). A limit of exactly 10 MB would reject the 10 MB file itself, because the multipart framing and the antiforgery field come on top. With the headroom, a 10 MB file and a 10 MB + 1 byte file both reach the handler and its exact check, and a request far beyond that is cut off by the server (HTTP 413 from Kestrel) before it is buffered. That cut-off is outside the tested messages: the in-memory test server does not enforce Kestrel's `MaxRequestBodySize`, so it is recorded here and not tested in-process. Only the upload accepts a body of any size, so the global Kestrel limit costs nothing elsewhere.
-- **PDF check.** A file is a PDF when its first bytes are `%PDF-`. File name and content type are not trusted: a text file named `.pdf` is rejected, a PDF named `.txt` is accepted. An empty or missing file and a non-PDF re-render the start page with HTTP 400 and `Please upload a PDF file.` The reader's own, more lenient header search (ADR 0008) stays as it is; the upload is stricter on purpose.
+- **PDF check.** A file is a PDF when its first bytes are `%PDF-`. File name and content type are not trusted: a text file named `.pdf` is rejected, a PDF named `.txt` is accepted. An empty or missing file and a non-PDF re-render the start page with HTTP 400 and `Please upload a PDF file.` *Amended (#55):* the page and the reader use the one check `PdfTextReader.StartsWithPdfHeader` (ADR 0008, amendment of 2026-12-01, one PDF header check); the reader no longer searches the first 1,024 bytes. The page keeps its own early HTTP 400 and message. The upload is read into memory once and handed to the service without a further copy.
 
 ### Report store: in memory, at most 20, random ids
 
@@ -71,7 +73,7 @@ The configuration message names the key (`Model:BaseUrl is not set`) and never a
 
 - One PDF per upload; several files, drag-and-drop of folders, progress display and keeping results across restarts are out of scope.
 - A result link stops working after 20 further uploads or a restart; the 404 page says so and points back to the upload.
-- A file of up to 10 MB is held in memory twice during a check (the upload buffer and the reader's copy). That is acceptable for one user on one machine.
+- A file of up to 10 MB is held in memory once during a check: the page reads the upload into one array and the reader uses that array without a copy (amended by #55; before #55 it was held twice, the upload buffer and the reader's copy). That is acceptable for one user on one machine.
 - The pages that read reports later (#12) read `ReportStore`; a status shown anywhere goes through `StatusPresentation`.
 
 ## Amendment of 2026-12-01: `Line not confirmed` (#49)

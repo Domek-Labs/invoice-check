@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #7
 
+Amended: 2026-12-01 (#55) — `%PDF-` must be at byte 0, checked by `PdfTextReader.StartsWithPdfHeader` for the reader and the upload page; a memory stream exposing its whole buffer is read without a copy. See "Amendment of 2026-12-01: one PDF header check (#55)" below.
+
 ## Context
 
 The model and the source-quote rule (ADR 0007) both work on the invoice text. A quote can only be checked against the text if that text is read deterministically and the same way every time: the same bytes must give the same string, on every machine and in every culture. Scanned invoices without a text layer cannot be read this way and must be rejected with a clear message rather than passed to the model as an empty or near-empty text.
@@ -38,7 +40,7 @@ Pages are joined by a single `\f` in page order. There is no `\f` after the last
 
 | Case | Exception | Message |
 |---|---|---|
-| empty stream; no `%PDF-` header in the first 1024 bytes; any other library or parse failure | `InvoiceReadException` | `This file could not be read as a PDF.` |
+| empty stream; the bytes do not start with `%PDF-` (*amended (#55):* was "no `%PDF-` header in the first 1024 bytes"); any other library or parse failure | `InvoiceReadException` | `This file could not be read as a PDF.` |
 | PdfPig raises `PdfDocumentEncryptedException` (password required) | `InvoiceReadException` | `This PDF is password-protected.` |
 | fewer than 20 non-whitespace characters | `NoTextLayerException` | `This PDF has no text layer. Scanned invoices are not supported.` |
 
@@ -62,3 +64,17 @@ Test PDFs are generated in `tests/InvoiceCheck.Tests/Fixtures/FixturePdf.cs` wit
 - Text with superscripts or subscripts more than 1.0 point off the baseline becomes its own line.
 - Multi-column layouts are read line by line across columns.
 - Updating PdfPig is a deliberate change: its word extraction decides what a word is, so the tests in `tests/InvoiceCheck.Tests/Extraction/PdfTextReaderTests.cs` must stay green with the new version.
+
+## Amendment of 2026-12-01: one PDF header check (#55)
+
+**Context.** Two places decided whether bytes are a PDF, with different rules: the upload page required `%PDF-` at byte 0 (ADR 0012), the reader accepted it anywhere in the first 1,024 bytes, as ISO 32000-1 tolerates. The reader's leniency was unreachable from the UI, because the page rejected such a file first, and two checks with two rules invite drift.
+
+**Decision.**
+
+- `PdfTextReader.StartsWithPdfHeader(ReadOnlySpan<byte>)` is the one check: `%PDF-` at byte 0. The reader calls it before the library; the upload page calls it for its early HTTP 400 (ADR 0012). It is the only place in `src/` that compares bytes with `%PDF-`.
+- A file with any bytes before `%PDF-` is rejected by the reader with the existing `This file could not be read as a PDF.` and no inner exception. This is the one behaviour change; the upload page already rejected such a file.
+- The reader takes a `MemoryStream` that is at its start and exposes its whole buffer (`TryGetBuffer`) without copying; any other stream is copied once. `Read(Stream)` is unchanged. The upload page reads the upload into one array of `file.Length` bytes and hands it to the service in such a stream, so the upload is held in memory once.
+
+**Alternatives.** Keeping the reader lenient and the page strict (two rules for one question). Making the page lenient (accepts files that invoicing software does not produce, for no gain). Routing the upload through the reader for its header check (the page would lose its own HTTP 400 and message).
+
+**Consequences.** `PdfTextReaderTests` covers a file with leading bytes; `UploadAndResultTests.ATextFileRenamedToPdfIsRejected` is unchanged.

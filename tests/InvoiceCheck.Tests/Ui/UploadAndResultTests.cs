@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace InvoiceCheck.Tests.Ui;
 
@@ -133,7 +134,7 @@ public partial class UploadAndResultTests
     {
         var rules = new RuleSet(DefaultRules.Create().Rules
             .Where(r => r.Id != RuleIds.SourceQuote)
-            .Append(new ThrowingRule(RuleIds.SourceQuote)));
+            .Append(new ThrowingRule(RuleIds.SourceQuote)), NullLogger<RuleSet>.Instance);
         var answer = SampleInvoice.Answer();
         answer["recipient"]!["address"] = new JsonObject { ["value"] = null, ["sourceQuote"] = null };
         using var app = App(new FakeModelClient(answer.ToJsonString()), rules);
@@ -631,8 +632,6 @@ public partial class UploadAndResultTests
     private sealed class ThrowingRule(string id) : IValidationRule
     {
         public string Id => id;
-
-        public string Description => "Throws, to test that an unchecked value is never shown as pass.";
 
         public RuleResult Check(Invoice invoice, string sourceText) => throw new InvalidOperationException("boom");
     }

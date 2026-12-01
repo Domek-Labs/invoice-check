@@ -33,6 +33,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The internal helpers of the rules (source-quote checks, quote reading, shared arithmetic)
+         are tested directly. -->
+    <InternalsVisibleTo Include="InvoiceCheck.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The system prompt lives only in this file and is embedded, so the single-file build carries it. -->
     <!-- Decision: docs/adr/0011-extraction-pipeline.md -->
     <EmbeddedResource Include="Extraction/Prompts/extract-invoice.md" LogicalName="InvoiceCheck.Extraction.Prompts.extract-invoice.md" />

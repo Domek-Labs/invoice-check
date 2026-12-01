@@ -113,7 +113,6 @@ public class MandatoryFieldsRuleTests
     {
         Assert.Equal(RuleIds.MandatoryFields, Rule.Id);
         Assert.Equal("mandatory-fields", RuleIds.MandatoryFields);
-        Assert.False(string.IsNullOrWhiteSpace(Rule.Description));
     }
 
     [Fact]

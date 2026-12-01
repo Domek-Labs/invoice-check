@@ -10,14 +10,15 @@ namespace InvoiceCheck.Validation.Rules;
 /// <see cref="RecipientVatIdLimit"/> the recipient's VAT ID is required as well. A currency other
 /// than EUR is not applicable; EUR is the code <c>EUR</c> (any case), the symbol <c>€</c>, or one
 /// of the EUR currency names of <see cref="CurrencyNames"/> (<c>Euro</c>, <c>Euros</c>, any
-/// case; amendment of 2026-12-01 in docs/adr/0007-model-proposes-code-decides.md). One result: <c>Fail</c> lists every missing field path in a fixed
-/// order, in the reason and in <c>Fields</c>, and names the first one in <c>Field</c>;
+/// case; docs/adr/0007-model-proposes-code-decides.md). One result: <c>Fail</c> lists every
+/// missing field path in a fixed order, in the reason and in <c>Fields</c>, and names the first
+/// one in <c>Field</c>;
 /// <c>Field</c> is null and <c>Fields</c> empty on Pass and NotApplicable. A line item without a
 /// quantity is accepted when it has a description and a net amount, and the reason names every
-/// such line (amendment of 2026-12-01 in docs/adr/0006-mandatory-fields-austrian-vat.md). A
+/// such line (docs/adr/0006-mandatory-fields-austrian-vat.md). A
 /// present tax exemption note with an empty tax breakdown stands in for the tax breakdown on the
-/// full list and for the tax rate on the small list, and the reason says so (amendment of
-/// 2026-12-01, tax exemption note, in docs/adr/0006-mandatory-fields-austrian-vat.md).
+/// full list and for the tax rate on the small list, and the reason says so (tax exemption note,
+/// docs/adr/0006-mandatory-fields-austrian-vat.md).
 /// Decision: docs/adr/0006-mandatory-fields-austrian-vat.md,
 /// docs/adr/0007-model-proposes-code-decides.md (<c>Fields</c>)
 /// </summary>
@@ -46,10 +47,6 @@ public sealed class MandatoryFieldsRule : IValidationRule
 
     /// <inheritdoc />
     public string Id => RuleIds.MandatoryFields;
-
-    /// <inheritdoc />
-    public string Description =>
-        "The invoice contains the mandatory fields of the Austrian VAT Act: the full list above EUR 400 gross, the small-invoice list up to EUR 400.";
 
     /// <inheritdoc />
     public RuleResult Check(Invoice invoice, string sourceText)
@@ -177,8 +174,8 @@ public sealed class MandatoryFieldsRule : IValidationRule
     /// <c>true</c> when a tax exemption note is present and the tax breakdown is empty: the note
     /// then stands in for the breakdown (full list) and the tax rate (small list). A note beside
     /// a non-empty breakdown changes nothing. Presence only; whether the exemption applies is not
-    /// judged. Decision: docs/adr/0006-mandatory-fields-austrian-vat.md (amendment of 2026-12-01,
-    /// tax exemption note).
+    /// judged. Decision: docs/adr/0006-mandatory-fields-austrian-vat.md (tax
+    /// exemption note).
     /// </summary>
     private static bool HasExemptionNoteInsteadOfBreakdown(Invoice invoice) =>
         invoice.TaxBreakdown.Count == 0 && !string.IsNullOrWhiteSpace(invoice.TaxExemptionNote.Value);
@@ -188,7 +185,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
     /// description and a net amount (kind and scope of a service, § 11 (1) no. 4 UStG); its
     /// 1-based number is added to <paramref name="acceptedWithoutQuantity"/>. Code cannot tell
     /// goods from services, so the acceptance is always named in the reason. Decision:
-    /// docs/adr/0006-mandatory-fields-austrian-vat.md (amendment of 2026-12-01).
+    /// docs/adr/0006-mandatory-fields-austrian-vat.md (lines without a quantity).
     /// </summary>
     private static void RequireLineItems(List<string> missing, Invoice invoice, List<int> acceptedWithoutQuantity)
     {

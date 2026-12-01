@@ -61,9 +61,6 @@ public sealed class IbanRule : IValidationRule
     public string Id => RuleIds.Iban;
 
     /// <inheritdoc />
-    public string Description => "Supplier and recipient IBANs have a correct checksum and, for EU/EEA countries, the correct length.";
-
-    /// <inheritdoc />
     public RuleResult Check(Invoice invoice, string sourceText)
     {
         ArgumentNullException.ThrowIfNull(invoice);

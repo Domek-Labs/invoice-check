@@ -8,15 +8,12 @@ namespace InvoiceCheck.Validation.Rules;
 /// named <c>line &lt;i&gt; (percent)</c> in the reason. Every other unit, and a missing unit,
 /// keeps quantity × unit price. One result for all lines; a line missing an input is skipped.
 /// <c>Field</c> of a Fail is <c>LineItems[&lt;i&gt;].NetAmount</c> with a 1-based index.
-/// Decision: docs/adr/0004-arithmetic-rules.md (percentage lines: amendment of 2026-12-01, unit)
+/// Decision: docs/adr/0004-arithmetic-rules.md (percentage lines, unit)
 /// </summary>
 public sealed class LineItemAmountRule : IValidationRule
 {
     /// <inheritdoc />
     public string Id => RuleIds.LineItemAmount;
-
-    /// <inheritdoc />
-    public string Description => "Each line's net amount equals quantity times unit price (quantity in percent for a % unit).";
 
     /// <summary>The unit that makes a line a percentage line, compared after trimming.</summary>
     public const string PercentUnit = "%";
@@ -33,25 +30,8 @@ public sealed class LineItemAmountRule : IValidationRule
         for (var i = 0; i < invoice.LineItems.Count; i++)
         {
             var line = invoice.LineItems[i];
-            var missing = new List<string>();
-            if (line.Quantity.Value is null)
+            if (check.SkipIfMissing(i, ("quantity", line.Quantity.Value), ("unit price", line.UnitPrice.Value), ("net amount", line.NetAmount.Value)))
             {
-                missing.Add("quantity");
-            }
-
-            if (line.UnitPrice.Value is null)
-            {
-                missing.Add("unit price");
-            }
-
-            if (line.NetAmount.Value is null)
-            {
-                missing.Add("net amount");
-            }
-
-            if (missing.Count > 0)
-            {
-                check.Skip(i, missing);
                 continue;
             }
 

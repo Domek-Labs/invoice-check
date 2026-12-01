@@ -51,8 +51,8 @@ public sealed record InvoiceValue(string Path, ValueKind Kind, object? Value, st
 /// path appears once. The source-quote rule and the check report share this walk, so a path a
 /// rule names is the path a verdict carries.
 /// Decision: docs/adr/0007-model-proposes-code-decides.md (walk order and path notation;
-/// <c>TaxExemptionNote</c> after <c>Currency</c>: amendment of 2026-12-01;
-/// <c>LineItems[i].Unit</c> after <c>Quantity</c>: ADR 0003, amendment of 2026-12-01, unit),
+/// <c>TaxExemptionNote</c> after <c>Currency</c>;
+/// <c>LineItems[i].Unit</c> after <c>Quantity</c>: ADR 0003, unit),
 /// docs/adr/0011-extraction-pipeline.md (shared with the report),
 /// docs/adr/0019-typed-field-path.md (paths built through <see cref="FieldPath"/>)
 /// </summary>

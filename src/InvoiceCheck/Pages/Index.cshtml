@@ -6,7 +6,7 @@
 @{
     ViewData["Title"] = "Start";
     // Labels and classes come from the one status mapping (docs/adr/0012-upload-and-result-view.md;
-    // the Line not confirmed entry: amendment of 2026-12-01).
+    // including the Line not confirmed entry).
     (StatusDisplay Status, string Meaning)[] legend =
     [
         (StatusPresentation.For(ValueStatus.Pass), "The value was checked against the invoice text and holds."),

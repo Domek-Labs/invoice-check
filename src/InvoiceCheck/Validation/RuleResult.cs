@@ -20,8 +20,8 @@ public enum RuleStatus
 /// to <see cref="Field"/> when it is empty (single-field rules set only <see cref="Field"/>).
 /// <see cref="Unplaced"/> lists paths the rule reports as unplaced; they never fail and never
 /// share a path with <see cref="Fields"/>.
-/// Decision: docs/adr/0003-invoice-model-and-rule-contract.md (amendment of 2026-12-01:
-/// <see cref="Unplaced"/>), docs/adr/0007-model-proposes-code-decides.md (<see cref="Fields"/>)
+/// Decision: docs/adr/0003-invoice-model-and-rule-contract.md (<see cref="Unplaced"/>),
+///, docs/adr/0007-model-proposes-code-decides.md (<see cref="Fields"/>)
 /// </summary>
 /// <param name="RuleId">Id of the rule that produced the result.</param>
 /// <param name="Status">Pass, fail or not applicable.</param>

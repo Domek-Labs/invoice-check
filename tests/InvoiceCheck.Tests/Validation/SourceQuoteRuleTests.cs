@@ -604,11 +604,11 @@ public class SourceQuoteRuleTests
     [Fact]
     public void NumbersInJoinsAtMostTheBoundOfSpaceSeparatedGroups()
     {
-        Assert.Equal(6, SourceQuoteRule.MaxJoinedGroups);
+        Assert.Equal(6, QuoteReading.MaxJoinedGroups);
 
         // Seven space-separated groups: every reading of six or fewer joined groups is there,
         // the reading that joins all seven is not.
-        var numbers = SourceQuoteRule.NumbersIn("1 234 567 890 123 456 789");
+        var numbers = QuoteReading.NumbersIn("1 234 567 890 123 456 789");
 
         Assert.Contains(1234567890123456m, numbers);
         Assert.Contains(234567890123456789m, numbers);
@@ -619,12 +619,12 @@ public class SourceQuoteRuleTests
     [Fact]
     public void NumbersInStillReadsSpaceGroupedAmountsWithTheirDecimalGroup()
     {
-        Assert.Contains(1234.56m, SourceQuoteRule.NumbersIn("Total 1 234,56"));
-        Assert.Contains(12345678.90m, SourceQuoteRule.NumbersIn("Total 12 345 678,90"));
-        Assert.Contains(1234567890123456.78m, SourceQuoteRule.NumbersIn("1 234 567 890 123 456,78"));
+        Assert.Contains(1234.56m, QuoteReading.NumbersIn("Total 1 234,56"));
+        Assert.Contains(12345678.90m, QuoteReading.NumbersIn("Total 12 345 678,90"));
+        Assert.Contains(1234567890123456.78m, QuoteReading.NumbersIn("1 234 567 890 123 456,78"));
 
         // A run that joins neighbouring numbers still yields each of them.
-        var joined = SourceQuoteRule.NumbersIn("2 10,00");
+        var joined = QuoteReading.NumbersIn("2 10,00");
         Assert.Contains(2m, joined);
         Assert.Contains(10.00m, joined);
     }

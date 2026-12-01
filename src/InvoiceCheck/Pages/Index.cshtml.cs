@@ -25,7 +25,7 @@ public sealed class IndexModel(InvoiceCheckService service, ReportStore store, I
     /// </summary>
     public const long RequestLimitBytes = MaxFileBytes + (1L * 1024 * 1024);
 
-    /// <summary>Message for a missing file or a file that does not start with <c>%PDF-</c>.</summary>
+    /// <summary>Message for a missing file or a file that fails <see cref="PdfTextReader.StartsWithPdfHeader"/>.</summary>
     public const string NotAPdfMessage = "Please upload a PDF file.";
 
     /// <summary>Message for a file larger than <see cref="MaxFileBytes"/>.</summary>
@@ -33,8 +33,6 @@ public sealed class IndexModel(InvoiceCheckService service, ReportStore store, I
 
     /// <summary>Message for an error no other message covers.</summary>
     public const string GenericErrorMessage = "Something went wrong while checking this invoice.";
-
-    private static readonly byte[] PdfMagic = "%PDF-"u8.ToArray();
 
     /// <summary>The message shown above the form, or <c>null</c>.</summary>
     public string? ErrorMessage { get; private set; }
@@ -66,22 +64,24 @@ public sealed class IndexModel(InvoiceCheckService service, ReportStore store, I
             return Rejected(TooLargeMessage);
         }
 
-        // A PDF is recognised by its first bytes; file name and content type are not trusted.
-        await using var buffer = new MemoryStream();
+        // The upload is read into memory once and handed on without a further copy: the stream
+        // exposes its buffer, so the reader uses the same array.
+        var bytes = new byte[file.Length];
         await using (var upload = file.OpenReadStream())
         {
-            await upload.CopyToAsync(buffer, HttpContext.RequestAborted);
+            await upload.ReadExactlyAsync(bytes, HttpContext.RequestAborted);
         }
 
-        if (!StartsWithPdfMagic(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)))
+        // A PDF is recognised by its first bytes; file name and content type are not trusted.
+        if (!PdfTextReader.StartsWithPdfHeader(bytes))
         {
             return Rejected(NotAPdfMessage);
         }
 
-        buffer.Position = 0;
         try
         {
-            var report = await service.CheckAsync(buffer, HttpContext.RequestAborted);
+            await using var pdf = new MemoryStream(bytes, 0, bytes.Length, writable: false, publiclyVisible: true);
+            var report = await service.CheckAsync(pdf, HttpContext.RequestAborted);
             var id = store.Add(report);
             return RedirectToPage("/Result", new { id });
         }
@@ -107,9 +107,6 @@ public sealed class IndexModel(InvoiceCheckService service, ReportStore store, I
 
         return Page();
     }
-
-    /// <summary>True when <paramref name="bytes"/> start with <c>%PDF-</c>.</summary>
-    public static bool StartsWithPdfMagic(ReadOnlySpan<byte> bytes) => bytes.StartsWith(PdfMagic);
 
     private PageResult Rejected(string message)
     {

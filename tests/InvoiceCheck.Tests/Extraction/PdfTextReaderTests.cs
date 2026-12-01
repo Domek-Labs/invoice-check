@@ -173,6 +173,30 @@ public class PdfTextReaderTests
     }
 
     [Fact]
+    public void BytesBeforeThePdfHeaderAreRejectedAsNotAPdf()
+    {
+        var pdf = FixturePdf.TwoPages();
+        var prefixed = Encoding.ASCII.GetBytes("junk\n").Concat(pdf).ToArray();
+
+        var e = Assert.Throws<InvoiceReadException>(() => Read(prefixed));
+
+        Assert.Equal("This file could not be read as a PDF.", e.Message);
+        Assert.Null(e.InnerException);
+        Assert.False(PdfTextReader.StartsWithPdfHeader(prefixed));
+        Assert.True(PdfTextReader.StartsWithPdfHeader(pdf));
+    }
+
+    [Fact]
+    public void AStreamExposingItsBufferIsUsedWithoutACopyAndIsReadToTheEnd()
+    {
+        var pdf = FixturePdf.TwoPages();
+        using var exposed = new UnreadableMemoryStream(pdf);
+
+        Assert.Equal(Read(pdf), reader.Read(exposed));
+        Assert.Equal(exposed.Length, exposed.Position);
+    }
+
+    [Fact]
     public void EmptyStreamRaisesInvoiceReadException()
     {
         var e = Assert.Throws<InvoiceReadException>(() => Read([]));
@@ -193,6 +217,20 @@ public class PdfTextReaderTests
     public void NoTextLayerExceptionIsAnInvoiceReadException()
     {
         Assert.True(typeof(InvoiceReadException).IsAssignableFrom(typeof(NoTextLayerException)));
+    }
+
+    // Exposes its whole buffer but fails on any read or copy, so a reader that copies the stream
+    // instead of using the exposed buffer fails the test.
+    private sealed class UnreadableMemoryStream(byte[] data)
+        : MemoryStream(data, 0, data.Length, writable: false, publiclyVisible: true)
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("copied");
+        public override int Read(Span<byte> buffer) => throw new InvalidOperationException("copied");
+        public override int ReadByte() => throw new InvalidOperationException("copied");
+        public override void CopyTo(Stream destination, int bufferSize) => throw new InvalidOperationException("copied");
+
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("copied");
     }
 
     private sealed class NonSeekableStream(byte[] data) : Stream

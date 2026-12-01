@@ -12,8 +12,7 @@ public sealed record StatusDisplay(string Label, string CssClass);
 /// The one mapping from every status enum to its label and CSS class. No view picks a status
 /// class itself. Only a positively checked value or rule and a valid report use
 /// <c>status-pass</c>: an <c>Unchecked</c> value is shown as <c>Not checked</c>, never as pass,
-/// and an <c>Unplaced</c> value as <c>Line not confirmed</c> with the same unchecked class
-/// (amendment of 2026-12-01 in the decision below).
+/// and an <c>Unplaced</c> value as <c>Line not confirmed</c> with the same unchecked class.
 /// A status without an entry throws, so a status added later cannot render without a label.
 /// Decision: docs/adr/0012-upload-and-result-view.md
 /// </summary>

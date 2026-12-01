@@ -1,4 +1,6 @@
 using InvoiceCheck.Validation.Rules;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace InvoiceCheck.Validation;
 
@@ -9,8 +11,12 @@ namespace InvoiceCheck.Validation;
 /// </summary>
 public static class DefaultRules
 {
-    /// <summary>A new rule set with every rule of the arithmetic, identifier, mandatory-fields and source-quote families.</summary>
-    public static RuleSet Create() => new(
+    /// <summary>
+    /// A new rule set with every rule of the arithmetic, identifier, mandatory-fields and
+    /// source-quote families. A throwing rule is logged to <paramref name="logger"/>; without one
+    /// nothing is logged.
+    /// </summary>
+    public static RuleSet Create(ILogger<RuleSet>? logger = null) => new(
     [
         new LineItemAmountRule(),
         new TaxPerRateRule(),
@@ -21,5 +27,6 @@ public static class DefaultRules
         new IbanRule(),
         new MandatoryFieldsRule(),
         new SourceQuoteRule(),
-    ]);
+    ],
+    logger ?? NullLogger<RuleSet>.Instance);
 }
