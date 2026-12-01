@@ -97,6 +97,30 @@ Decision: `docs/adr/0007-model-proposes-code-decides.md`.
 
 Decision: `docs/adr/0008-pdf-text-reading.md`.
 
+## Model endpoint
+
+The fields are extracted by a language model behind any OpenAI-compatible chat completions endpoint — on your own hardware or a cloud API — that supports structured output (`response_format: json_schema`). The endpoint is chosen by configuration only; **no endpoint, model or key ships as a default**.
+
+| Key in `appsettings.json` | Environment variable | Default | Meaning |
+|---|---|---|---|
+| `Model:BaseUrl` | `INVOICECHECK_MODEL__BASEURL` | empty | Base URL; `chat/completions` is appended (with or without a trailing `/`) |
+| `Model:Model` | `INVOICECHECK_MODEL__MODEL` | empty | Model name sent in the request |
+| `Model:ApiKey` | `INVOICECHECK_MODEL__APIKEY` | empty | Sent as `Authorization: Bearer <key>`; leave empty for endpoints without a key |
+| `Model:Temperature` | `INVOICECHECK_MODEL__TEMPERATURE` | `0` | Sampling temperature |
+| `Model:TimeoutSeconds` | `INVOICECHECK_MODEL__TIMEOUTSECONDS` | `120` | Seconds before a call fails as a timeout |
+
+Environment variables win over `appsettings.json`. Example with placeholders (`.test` is a reserved domain, replace it with your endpoint):
+
+```bash
+export INVOICECHECK_MODEL__BASEURL=https://llm.test/v1
+export INVOICECHECK_MODEL__MODEL=<model-name>
+export INVOICECHECK_MODEL__APIKEY=<api-key>   # omit for an endpoint without a key
+```
+
+`OpenAiCompatibleClient` (`src/InvoiceCheck/Extraction/`) reads the options on every call, so a change takes effect on the next call. An empty or invalid `Model:BaseUrl` or an empty `Model:Model` raises `ModelConfigurationException` naming the key (`Model:BaseUrl is not set`). A failed call raises `ModelCallException` with a short cause — `Model endpoint returned HTTP <code>`, `Model endpoint did not answer within <n> s`, `Model endpoint could not be reached`, `Model endpoint response has no choices[0].message.content`, `Model answer is not valid JSON`; cancelling the call raises `OperationCanceledException`. The API key never appears in a message or a log line, and the response body is never shown. There are no retries. The client is not yet wired into the UI.
+
+Decision: `docs/adr/0009-model-endpoint-client.md`.
+
 ## Tests
 
 `scripts/run-tests.sh [--junit <path>]` is the single command for running the tests, locally and in CI (see `docs/adr/0002-test-entry-point-and-ci.md`). It runs `dotnet test --nologo` for the solution and:
