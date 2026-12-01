@@ -187,10 +187,10 @@ public class PdfTextReaderTests
     }
 
     [Fact]
-    public void AStreamExposingItsBufferGivesTheSameTextAndIsReadToTheEnd()
+    public void AStreamExposingItsBufferIsUsedWithoutACopyAndIsReadToTheEnd()
     {
         var pdf = FixturePdf.TwoPages();
-        using var exposed = new MemoryStream(pdf, 0, pdf.Length, writable: false, publiclyVisible: true);
+        using var exposed = new UnreadableMemoryStream(pdf);
 
         Assert.Equal(Read(pdf), reader.Read(exposed));
         Assert.Equal(exposed.Length, exposed.Position);
@@ -217,6 +217,20 @@ public class PdfTextReaderTests
     public void NoTextLayerExceptionIsAnInvoiceReadException()
     {
         Assert.True(typeof(InvoiceReadException).IsAssignableFrom(typeof(NoTextLayerException)));
+    }
+
+    // Exposes its whole buffer but fails on any read or copy, so a reader that copies the stream
+    // instead of using the exposed buffer fails the test.
+    private sealed class UnreadableMemoryStream(byte[] data)
+        : MemoryStream(data, 0, data.Length, writable: false, publiclyVisible: true)
+    {
+        public override int Read(byte[] buffer, int offset, int count) => throw new InvalidOperationException("copied");
+        public override int Read(Span<byte> buffer) => throw new InvalidOperationException("copied");
+        public override int ReadByte() => throw new InvalidOperationException("copied");
+        public override void CopyTo(Stream destination, int bufferSize) => throw new InvalidOperationException("copied");
+
+        public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("copied");
     }
 
     private sealed class NonSeekableStream(byte[] data) : Stream

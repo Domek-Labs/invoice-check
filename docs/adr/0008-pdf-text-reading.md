@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #7
 
+Amended: 2026-12-01 (#55) — `%PDF-` must be at byte 0, checked by `PdfTextReader.StartsWithPdfHeader` for the reader and the upload page; a memory stream exposing its whole buffer is read without a copy. See "Amendment of 2026-12-01: one PDF header check (#55)" below.
+
 ## Context
 
 The model and the source-quote rule (ADR 0007) both work on the invoice text. A quote can only be checked against the text if that text is read deterministically and the same way every time: the same bytes must give the same string, on every machine and in every culture. Scanned invoices without a text layer cannot be read this way and must be rejected with a clear message rather than passed to the model as an empty or near-empty text.

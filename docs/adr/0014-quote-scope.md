@@ -12,6 +12,8 @@ Amended: 2026-12-01 (#53) — a number, money or date value with a too-long quot
 
 Amended: 2026-12-01 (#54) — the two limits are constants on `QuoteScope`, no longer on `SourceQuoteRule`; their values and the verdicts are unchanged. See ADR 0019 (`docs/adr/0019-typed-field-path.md`).
 
+Amended: 2026-12-01 (#55) — the parts of the check move out of `SourceQuoteRule` into internal classes; ids, reasons and verdicts are unchanged. See "Amendment of 2026-12-01: where the parts of the check live (#55)" below.
+
 ## Context
 
 The source-quote rule (ADR 0007) confirms a value when its quote occurs somewhere in the invoice text and the value follows from it. The review of #9 showed what that still lets through. Its falsification examples, by number:

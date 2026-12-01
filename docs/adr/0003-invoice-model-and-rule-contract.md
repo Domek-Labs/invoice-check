@@ -10,6 +10,8 @@ Amended: 2026-12-01 (#43) — new field `LineItem.Unit`. See "Amendment of 2026-
 
 Amended: 2026-12-01 (#49) — new property `RuleResult.Unplaced` for values found and matched but not placed on their item's line. See "Amendment of 2026-12-01: unplaced paths in a rule result" below.
 
+Amended: 2026-12-01 (#55) — no `IValidationRule.Description`, one `RuleSet` constructor, and no guard against a `null` result or a result under another rule's id. See "Amendment of 2026-12-01: a smaller rule contract (#55)" below.
+
 Amended by: `docs/adr/0015-rule-error-reason.md` — a rule that throws now yields a `Fail` with a fixed reason; the exception type and message are logged, not shown. The reason format quoted under "RuleSet" below is superseded.
 
 ## Context
