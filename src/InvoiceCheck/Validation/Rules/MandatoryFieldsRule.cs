@@ -14,7 +14,10 @@ namespace InvoiceCheck.Validation.Rules;
 /// order, in the reason and in <c>Fields</c>, and names the first one in <c>Field</c>;
 /// <c>Field</c> is null and <c>Fields</c> empty on Pass and NotApplicable. A line item without a
 /// quantity is accepted when it has a description and a net amount, and the reason names every
-/// such line (amendment of 2026-12-01 in docs/adr/0006-mandatory-fields-austrian-vat.md).
+/// such line (amendment of 2026-12-01 in docs/adr/0006-mandatory-fields-austrian-vat.md). A
+/// present tax exemption note with an empty tax breakdown stands in for the tax breakdown on the
+/// full list and for the tax rate on the small list, and the reason says so (amendment of
+/// 2026-12-01, tax exemption note, in docs/adr/0006-mandatory-fields-austrian-vat.md).
 /// Decision: docs/adr/0006-mandatory-fields-austrian-vat.md,
 /// docs/adr/0007-model-proposes-code-decides.md (<c>Fields</c>)
 /// </summary>
@@ -37,6 +40,9 @@ public sealed class MandatoryFieldsRule : IValidationRule
     /// <c>TaxBreakdown[i].Rate</c> or <c>LineItems[i].TaxRate</c>.
     /// </summary>
     public const string TaxRateField = "TaxRate";
+
+    /// <summary>The note in the reason when a tax exemption note stands in for the tax breakdown.</summary>
+    public const string ExemptionNoteText = "tax exemption note instead of tax breakdown";
 
     /// <inheritdoc />
     public string Id => RuleIds.MandatoryFields;
@@ -88,12 +94,18 @@ public sealed class MandatoryFieldsRule : IValidationRule
         // Lines accepted without a quantity are known only after the line walk; their notes
         // follow the gross-total and currency notes, in line order.
         var acceptedWithoutQuantity = new List<int>();
+        var exemptionNote = HasExemptionNoteInsteadOfBreakdown(invoice);
         var missing = small
-            ? MissingSmall(invoice, acceptedWithoutQuantity)
-            : MissingFull(invoice, recipientVatIdRequired, acceptedWithoutQuantity);
+            ? MissingSmall(invoice, exemptionNote, acceptedWithoutQuantity)
+            : MissingFull(invoice, recipientVatIdRequired, exemptionNote, acceptedWithoutQuantity);
         foreach (var lineNumber in acceptedWithoutQuantity)
         {
             notes.Add($"quantity not printed on line {lineNumber.ToString(CultureInfo.InvariantCulture)}, accepted as a service with description and amount");
+        }
+
+        if (exemptionNote)
+        {
+            notes.Add(ExemptionNoteText);
         }
 
         var prefix = $"{(small ? "small invoice" : "full invoice")} ({string.Join("; ", notes)})";
@@ -109,7 +121,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
         || SourceQuoteRule.IsoOfCurrencyName(currency) == "EUR";
 
     /// <summary>Full invoice, § 11 (1) UStG, in the order of the mapping table in ADR 0006.</summary>
-    private static List<string> MissingFull(Invoice invoice, bool recipientVatIdRequired, List<int> acceptedWithoutQuantity)
+    private static List<string> MissingFull(Invoice invoice, bool recipientVatIdRequired, bool exemptionNote, List<int> acceptedWithoutQuantity)
     {
         var missing = new List<string>();
         Require(missing, invoice.Supplier.Name, "Supplier.Name");
@@ -126,7 +138,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
         Require(missing, invoice.Number, "Number");
         RequireLineItems(missing, invoice, acceptedWithoutQuantity);
 
-        if (invoice.TaxBreakdown.Count == 0)
+        if (invoice.TaxBreakdown.Count == 0 && !exemptionNote)
         {
             missing.Add("TaxBreakdown");
         }
@@ -144,7 +156,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
     }
 
     /// <summary>Small invoice, § 11 (6) UStG, in the order of the mapping table in ADR 0006.</summary>
-    private static List<string> MissingSmall(Invoice invoice, List<int> acceptedWithoutQuantity)
+    private static List<string> MissingSmall(Invoice invoice, bool exemptionNote, List<int> acceptedWithoutQuantity)
     {
         var missing = new List<string>();
         Require(missing, invoice.Supplier.Name, "Supplier.Name");
@@ -153,7 +165,7 @@ public sealed class MandatoryFieldsRule : IValidationRule
         RequireLineItems(missing, invoice, acceptedWithoutQuantity);
 
         var anyRate = invoice.TaxBreakdown.Any(t => t.Rate.HasValue) || invoice.LineItems.Any(l => l.TaxRate.HasValue);
-        if (!anyRate)
+        if (!anyRate && !exemptionNote)
         {
             missing.Add(TaxRateField);
         }
@@ -161,6 +173,16 @@ public sealed class MandatoryFieldsRule : IValidationRule
         Require(missing, invoice.GrossTotal, "GrossTotal");
         return missing;
     }
+
+    /// <summary>
+    /// <c>true</c> when a tax exemption note is present and the tax breakdown is empty: the note
+    /// then stands in for the breakdown (full list) and the tax rate (small list). A note beside
+    /// a non-empty breakdown changes nothing. Presence only; whether the exemption applies is not
+    /// judged. Decision: docs/adr/0006-mandatory-fields-austrian-vat.md (amendment of 2026-12-01,
+    /// tax exemption note).
+    /// </summary>
+    private static bool HasExemptionNoteInsteadOfBreakdown(Invoice invoice) =>
+        invoice.TaxBreakdown.Count == 0 && !string.IsNullOrWhiteSpace(invoice.TaxExemptionNote.Value);
 
     /// <summary>
     /// Every line needs a description. A line without a quantity is accepted when it has a

@@ -29,6 +29,12 @@ public class InvoiceCheckServiceTests
         return await Service(new FakeModelClient(answer.ToJsonString()), rules).CheckAsync(pdf);
     }
 
+    private static async Task<CheckReport> CheckExempt(JsonNode answer)
+    {
+        using var pdf = new MemoryStream(ExemptInvoice.Pdf());
+        return await Service(new FakeModelClient(answer.ToJsonString())).CheckAsync(pdf);
+    }
+
     private static ValueVerdict VerdictOf(CheckReport report, string path) => Assert.Single(report.Values, v => v.Path == path);
 
     private static RuleResult ResultOf(CheckReport report, string ruleId) => Assert.Single(report.Results, r => r.RuleId == ruleId);
@@ -46,13 +52,70 @@ public class InvoiceCheckServiceTests
         Assert.DoesNotContain(report.Results, r => r.Status == RuleStatus.Fail);
         Assert.Equal(RuleStatus.Pass, ResultOf(report, RuleIds.SourceQuote).Status);
         Assert.Equal(SampleInvoice.Paths, report.Values.Select(v => v.Path));
-        Assert.All(report.Values, v =>
+        Assert.Equal(ValueStatus.Missing, VerdictOf(report, SampleInvoice.NotStatedPath).Status);
+        Assert.All(report.Values.Where(v => v.Path != SampleInvoice.NotStatedPath), v =>
         {
             Assert.Equal(ValueStatus.Pass, v.Status);
             Assert.False(string.IsNullOrWhiteSpace(v.SourceQuote));
             Assert.Contains(v.SourceQuote!, report.SourceText, StringComparison.Ordinal);
             Assert.Empty(v.Reasons);
         });
+    }
+
+    // ---- a VAT-exempt invoice (ADR 0006 and ADR 0004, amendments of 2026-12-01) ------------
+
+    [Fact]
+    public async Task AnExemptFullInvoiceWithItsNoteIsValid()
+    {
+        // ExemptInvoice is a full invoice (gross 500.00 > 400): the full list applies, with the
+        // supplier VAT ID present and the note in place of the tax breakdown.
+        var report = await CheckExempt(ExemptInvoice.Answer());
+
+        Assert.Equal(ReportStatus.Valid, report.Status);
+        var mandatory = ResultOf(report, RuleIds.MandatoryFields);
+        Assert.Equal(RuleStatus.Pass, mandatory.Status);
+        Assert.StartsWith("full invoice (", mandatory.Reason, StringComparison.Ordinal);
+        Assert.Contains("tax exemption note instead of tax breakdown", mandatory.Reason, StringComparison.Ordinal);
+        var gross = ResultOf(report, RuleIds.GrossTotal);
+        Assert.Equal(RuleStatus.Pass, gross.Status);
+        Assert.Equal("Gross total matches net total; no tax (tax exemption note).", gross.Reason);
+        Assert.Equal(RuleStatus.NotApplicable, ResultOf(report, RuleIds.TaxTotal).Status);
+        var note = VerdictOf(report, "TaxExemptionNote");
+        Assert.Equal(ValueStatus.Pass, note.Status);
+        Assert.Equal(ExemptInvoice.Note, note.Value);
+        Assert.Equal(ExemptInvoice.Note, note.SourceQuote);
+    }
+
+    [Fact]
+    public async Task TheExemptInvoiceWithoutTheNoteMissesTheTaxBreakdown()
+    {
+        var answer = ExemptInvoice.Answer();
+        answer["taxExemptionNote"] = null;
+
+        var report = await CheckExempt(answer);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        var mandatory = ResultOf(report, RuleIds.MandatoryFields);
+        Assert.Equal(RuleStatus.Fail, mandatory.Status);
+        Assert.EndsWith("missing: TaxBreakdown.", mandatory.Reason, StringComparison.Ordinal);
+        Assert.DoesNotContain("tax exemption note", mandatory.Reason, StringComparison.Ordinal);
+        Assert.Equal(RuleStatus.NotApplicable, ResultOf(report, RuleIds.GrossTotal).Status);
+    }
+
+    [Fact]
+    public async Task AnExemptionNoteWhoseQuoteIsNotInTheTextFailsSourceQuote()
+    {
+        const string invented = "This supply is exempt from VAT under § 99 of an invented act.";
+        var answer = ExemptInvoice.Answer();
+        answer["taxExemptionNote"] = new JsonObject { ["value"] = invented, ["sourceQuote"] = invented };
+
+        var report = await CheckExempt(answer);
+
+        Assert.Equal(ReportStatus.NotValid, report.Status);
+        var sourceQuote = ResultOf(report, RuleIds.SourceQuote);
+        Assert.Equal(RuleStatus.Fail, sourceQuote.Status);
+        Assert.Equal("TaxExemptionNote: quote not found in document", sourceQuote.Reason);
+        Assert.Equal(ValueStatus.Fail, VerdictOf(report, "TaxExemptionNote").Status);
     }
 
     [Fact]
@@ -90,7 +153,9 @@ public class InvoiceCheckServiceTests
         var invented = VerdictOf(report, "Supplier.Name");
         Assert.Equal(ValueStatus.Fail, invented.Status);
         Assert.Equal([sourceQuote.Reason], invented.Reasons);
-        Assert.All(report.Values.Where(v => v.Path != "Supplier.Name"), v => Assert.Equal(ValueStatus.Pass, v.Status));
+        Assert.All(
+            report.Values.Where(v => v.Path is not "Supplier.Name" and not SampleInvoice.NotStatedPath),
+            v => Assert.Equal(ValueStatus.Pass, v.Status));
     }
 
     [Fact]
@@ -310,7 +375,8 @@ public class InvoiceCheckServiceTests
         Assert.Null(sourceQuote.Field);
         Assert.DoesNotContain(report.Values, v => v.Status == ValueStatus.Pass);
         Assert.Equal(ValueStatus.Missing, VerdictOf(report, "Recipient.Address").Status);
-        Assert.All(report.Values.Where(v => v.Path != "Recipient.Address"), v =>
+        Assert.Equal(ValueStatus.Missing, VerdictOf(report, SampleInvoice.NotStatedPath).Status);
+        Assert.All(report.Values.Where(v => v.Path is not "Recipient.Address" and not SampleInvoice.NotStatedPath), v =>
         {
             Assert.Equal(ValueStatus.Unchecked, v.Status);
             Assert.Equal([$"source-quote: Fail: {sourceQuote.Reason}"], v.Reasons);
@@ -326,7 +392,8 @@ public class InvoiceCheckServiceTests
 
         Assert.Equal(ReportStatus.NotValid, report.Status);
         Assert.DoesNotContain(report.Results, r => r.Status == RuleStatus.Fail);
-        Assert.All(report.Values, v => Assert.Equal(ValueStatus.Unchecked, v.Status));
+        Assert.Equal(ValueStatus.Missing, VerdictOf(report, SampleInvoice.NotStatedPath).Status);
+        Assert.All(report.Values.Where(v => v.Path != SampleInvoice.NotStatedPath), v => Assert.Equal(ValueStatus.Unchecked, v.Status));
     }
 
     [Fact]

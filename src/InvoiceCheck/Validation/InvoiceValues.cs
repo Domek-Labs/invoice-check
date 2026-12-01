@@ -47,11 +47,12 @@ public sealed record InvoiceValue(string Path, ValueKind Kind, object? Value, st
 /// <summary>
 /// Walks every extracted value of an invoice in one fixed order: <c>Number</c>,
 /// <c>IssueDate</c>, <c>Supplier.*</c>, <c>Recipient.*</c>, <c>Currency</c>,
-/// <c>LineItems[i].*</c>, <c>TaxBreakdown[i].*</c>, <c>NetTotal</c>, <c>TaxTotal</c>,
+/// <c>TaxExemptionNote</c>, <c>LineItems[i].*</c>, <c>TaxBreakdown[i].*</c>, <c>NetTotal</c>, <c>TaxTotal</c>,
 /// <c>GrossTotal</c>; list indices are 1-based. Missing values are included, so every field
 /// path appears once. The source-quote rule and the check report share this walk, so a path a
 /// rule names is the path a verdict carries.
-/// Decision: docs/adr/0007-model-proposes-code-decides.md (walk order and path notation),
+/// Decision: docs/adr/0007-model-proposes-code-decides.md (walk order and path notation;
+/// <c>TaxExemptionNote</c> after <c>Currency</c>: amendment of 2026-12-01),
 /// docs/adr/0011-extraction-pipeline.md (shared with the report)
 /// </summary>
 public static class InvoiceValues
@@ -67,6 +68,7 @@ public static class InvoiceValues
         AddParty(values, "Supplier", invoice.Supplier);
         AddParty(values, "Recipient", invoice.Recipient);
         Add(values, "Currency", ValueKind.Currency, invoice.Currency);
+        Add(values, "TaxExemptionNote", ValueKind.Text, invoice.TaxExemptionNote);
 
         for (var i = 0; i < invoice.LineItems.Count; i++)
         {

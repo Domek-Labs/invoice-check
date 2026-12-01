@@ -147,7 +147,9 @@ public partial class UploadAndResultTests
         Assert.All(valueRows, r => Assert.NotEqual("status-pass", r.StatusClass));
         var missing = Assert.Single(valueRows, r => r.Path == "Recipient.Address");
         Assert.Equal(("status-missing", "Missing"), (missing.StatusClass, missing.StatusLabel));
-        Assert.All(valueRows.Where(r => r.Path != "Recipient.Address"), r =>
+        var notStated = Assert.Single(valueRows, r => r.Path == SampleInvoice.NotStatedPath);
+        Assert.Equal(("status-missing", "Missing"), (notStated.StatusClass, notStated.StatusLabel));
+        Assert.All(valueRows.Where(r => r.Path is not "Recipient.Address" and not SampleInvoice.NotStatedPath), r =>
         {
             Assert.Equal(("status-unchecked", "Not checked"), (r.StatusClass, r.StatusLabel));
             Assert.StartsWith("source-quote: Fail:", r.Reasons, StringComparison.Ordinal);
@@ -427,6 +429,26 @@ public partial class UploadAndResultTests
     }
 
     [Fact]
+    public async Task TheTaxExemptionNoteIsShownInTheTotalsSection()
+    {
+        using var app = App(new FakeModelClient(ExemptInvoice.Answer().ToJsonString()));
+        using var client = Client(app);
+
+        var id = await UploadExpectingResult(client, ExemptInvoice.Pdf());
+        var html = WebUtility.HtmlDecode(await client.GetStringAsync($"/Result/{id}"));
+
+        Assert.Equal(("status-pass", "Valid"), BadgeOf(html));
+        var row = Assert.Single(Rows(html), r => r.Path == "TaxExemptionNote");
+        Assert.Contains($"<td class=\"cell-value\">{ExemptInvoice.Note}</td>", row.Html, StringComparison.Ordinal);
+        Assert.Contains($"<td class=\"cell-quote\">{ExemptInvoice.Note}</td>", row.Html, StringComparison.Ordinal);
+        Assert.Equal("Pass", row.StatusLabel);
+        var totals = html.IndexOf("<h2 id=\"values-totals\"", StringComparison.Ordinal);
+        Assert.True(totals >= 0);
+        Assert.True(html.IndexOf("TaxExemptionNote", StringComparison.Ordinal) > totals);
+        Assert.Equal(-1, html.IndexOf("values-other-values", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void EveryValuePathOfTheSampleFallsIntoANamedSection()
     {
         var values = SampleInvoice.Paths.Select(p => new ValueVerdict(p, "x", "x", ValueStatus.Pass, [])).ToList();
@@ -436,7 +458,7 @@ public partial class UploadAndResultTests
         Assert.Equal(["Parties", "Header", "Line items", "Totals"], sections.Select(s => s.Title));
         Assert.Equal(values.Count, sections.Sum(s => s.Values.Count));
         Assert.Equal(["Number", "IssueDate", "Currency"], sections[1].Values.Select(v => v.Path));
-        Assert.Equal(["TaxBreakdown[1].Rate", "TaxBreakdown[1].Net", "TaxBreakdown[1].Tax", "NetTotal", "TaxTotal", "GrossTotal"],
+        Assert.Equal(["TaxExemptionNote", "TaxBreakdown[1].Rate", "TaxBreakdown[1].Net", "TaxBreakdown[1].Tax", "NetTotal", "TaxTotal", "GrossTotal"],
             sections[3].Values.Select(v => v.Path));
     }
 

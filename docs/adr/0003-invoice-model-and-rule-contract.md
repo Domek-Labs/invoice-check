@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #2
 
 See also: `docs/adr/0007-model-proposes-code-decides.md` — amends the result contract with `RuleResult.Fields` (every field path a result concerns).
 
+Amended: 2026-12-01 (#42) — new field `Invoice.TaxExemptionNote`. See "Amendment of 2026-12-01: tax exemption note" below.
+
 Amended by: `docs/adr/0015-rule-error-reason.md` — a rule that throws now yields a `Fail` with a fixed reason; the exception type and message are logged, not shown. The reason format quoted under "RuleSet" below is superseded.
 
 ## Context
@@ -36,3 +38,21 @@ Extraction and every validation rule need one shared shape for an invoice and on
 - Extraction maps a missing field to `Extracted<T>.Missing`, never to `null`.
 - Rules and extraction must use percent for rates.
 - Rule ids are a public, stable sort key; renaming one changes the result order.
+
+## Amendment of 2026-12-01: tax exemption note (#42)
+
+**Context.** A VAT-exempt invoice (an exempt supply, or a small business that charges no VAT) has no tax breakdown. In its place it prints a sentence that the supply is exempt, usually with the legal reference (`This supply is exempt from VAT under § 6 UStG.`); § 11 (1) UStG asks for exactly that note in place of the tax amount. The model had no field for it, so a correct exempt invoice could only be reported as missing its tax breakdown.
+
+**Decision.**
+- `Invoice` gets `TaxExemptionNote` (`Extracted<string?>`, default `Extracted<string?>.Missing`): the sentence that states the exemption, as printed. It is a text value like `Number` and `Supplier.Name`.
+- The JSON schema (`InvoiceSchema`) carries `taxExemptionNote` right after `currency`, as a nullable `{ "value", "sourceQuote" }` object like every other text field; every property stays required, so an answer without the key is unreadable.
+- The extraction prompt asks the model to quote the exemption sentence if the invoice states one, else to answer `null`.
+- The value walk lists it as `TaxExemptionNote` (kind `Text`) after `Currency` (ADR 0007, amendment of 2026-12-01), so `source-quote` checks it like every text value, and the result page, the JSON and the CSV show it. The result page and the CSV put it in the **Totals** section, next to the tax breakdown it stands in for.
+- **Presence only.** Code never judges whether the cited exemption applies or whether the legal reference is right. What a present note changes is decided in ADR 0006 (mandatory fields) and ADR 0004 (gross total), both amended on the same date.
+
+**Alternatives.**
+- A boolean `IsTaxExempt`: a flag carries no quote, so `source-quote` could not confirm it, and the model would have the last word (ADR 0007). Rejected.
+- A tax line with rate 0 and tax 0: invents values the invoice does not print, and a real 0 % rate is a different case. Rejected.
+- Put the note under "Other values" on the result page: it would sit apart from the totals it explains. Rejected.
+
+**Consequences.** Every recorded model answer needs the new key (`null` when the invoice states no exemption). Reverse-charge and intra-Community notes are not covered by this field; they need their own decision.

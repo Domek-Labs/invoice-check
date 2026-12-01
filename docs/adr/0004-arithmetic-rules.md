@@ -2,6 +2,8 @@
 
 Status: accepted · Date: 2026-11-30 · Issue: #3
 
+Amended: 2026-12-01 (#42) — `gross-total` counts the tax as zero when a tax exemption note stands in for the tax breakdown. See "Amendment of 2026-12-01: tax exemption note" below.
+
 ## Context
 
 Wrong sums are the most common invoice error and the easiest place for a model to invent a number. Arithmetic is fully decidable in code, so the model's numbers are recomputed and never trusted. Five rules need one shared answer to: where rounding happens, how much difference is allowed, how a rule that checks many lines reports one result, what counts as a missing input, and how `Field` names a line.
@@ -43,3 +45,24 @@ Wrong sums are the most common invoice error and the easiest place for a model t
 - A `Pass` of a per-line rule can rest on a subset of lines; the reason says how many were skipped.
 - Consumers that map `Field` back to a list index subtract one.
 - Registering the rules in a running `RuleSet` is not part of this decision (issue #9).
+
+## Amendment of 2026-12-01: tax exemption note (#42)
+
+**Context.** A VAT-exempt invoice prints no tax total and no tax lines; it states the exemption in a note instead (ADR 0003, amendment of 2026-12-01). Under "Missing inputs in totals rules" above, a missing tax total made `gross-total` not applicable, so the one arithmetic check such an invoice has, net total = gross total, never ran.
+
+**Decision.** A narrow exception to "a missing amount is unknown, not zero", for `gross-total` only:
+
+- **Condition:** `TaxTotal` missing, `TaxBreakdown` empty, and `TaxExemptionNote` present (not empty or whitespace). Then the tax counts as 0 and the rule checks `NetTotal = GrossTotal` with the same rounding and tolerance (`Amounts`).
+- **Reasons:** `Pass` → `Gross total matches net total; no tax (tax exemption note).`; `Fail` → `Gross total: expected <net>, found <gross> (no tax: tax exemption note).` (for example `Gross total: expected 100.00, found 110.00 (no tax: tax exemption note).`). `Field` stays `GrossTotal`.
+- With `NetTotal` or `GrossTotal` missing the rule stays `NotApplicable` and names the missing inputs, as before.
+- Outside the condition nothing changes: without a note a missing tax total stays unknown (`NotApplicable`, `Missing: tax total.`); with a tax total present the rule checks net + tax = gross; with a non-empty tax breakdown a missing tax total stays unknown.
+- `tax-total` and `tax-per-rate` are unchanged: with an empty tax breakdown they stay `NotApplicable`.
+
+The note, confirmed by its quote (`source-quote`, ADR 0007), is what states the tax is zero; the model's answer alone never does. Whether the cited exemption applies is not judged (presence only, ADR 0006).
+
+**Alternatives.**
+- Keep `NotApplicable` for every missing tax total: a correct exempt invoice would never get an arithmetic check of its totals, and an exempt invoice whose gross differs from its net would not be caught. Rejected.
+- Treat every missing tax total as 0: a single unread tax total would turn into a false `Fail` or `Pass`, the failure this ADR rejects for line amounts. Rejected.
+- Let `tax-total` pass with 0: it checks the sum of tax lines against the tax total, and there is neither. Rejected; it stays `NotApplicable`.
+
+**Consequences.** `GrossTotalRule` reads `TaxExemptionNote` and `TaxBreakdown` in addition to the three totals. The exception is the only place an arithmetic rule counts a missing amount as zero; another one needs a change of this ADR.

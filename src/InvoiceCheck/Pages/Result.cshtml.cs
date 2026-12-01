@@ -62,7 +62,9 @@ public sealed class ResultModel(ReportStore store) : PageModel
     /// <summary>
     /// Groups verdicts by path into parties (<c>Supplier.*</c>, <c>Recipient.*</c>), header
     /// (<c>Number</c>, <c>IssueDate</c>, <c>Currency</c>), line items (<c>LineItems[*]</c>) and
-    /// totals (<c>TaxBreakdown[*]</c>, <c>NetTotal</c>, <c>TaxTotal</c>, <c>GrossTotal</c>), keeping
+    /// totals (<c>TaxExemptionNote</c>, <c>TaxBreakdown[*]</c>, <c>NetTotal</c>, <c>TaxTotal</c>,
+    /// <c>GrossTotal</c>; the note stands in for the tax breakdown, ADR 0003 amendment of
+    /// 2026-12-01), keeping
     /// report order within a section. A path that fits none goes to "Other values", so no value is
     /// ever dropped. Sections without values are left out. The classification is
     /// <see cref="SectionTitle"/>, which the CSV export uses as well.
@@ -106,7 +108,7 @@ public sealed class ResultModel(ReportStore store) : PageModel
             return 2;
         }
 
-        if (path.StartsWith("TaxBreakdown[", StringComparison.Ordinal) || path is "NetTotal" or "TaxTotal" or "GrossTotal")
+        if (path.StartsWith("TaxBreakdown[", StringComparison.Ordinal) || path is "NetTotal" or "TaxTotal" or "GrossTotal" or "TaxExemptionNote")
         {
             return 3;
         }

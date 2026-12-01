@@ -19,4 +19,5 @@ Rules:
 10. Copy VAT IDs and IBANs as printed; spaces inside them may be kept.
 11. The currency is the code or symbol printed on the invoice, for example `EUR` or `€`.
 12. List every invoice line in `lineItems` in the order printed, and every tax rate in `taxBreakdown`. Use an empty list when there is none.
-13. Return only the JSON object, without any other text.
+13. If the invoice states that the supply is exempt from VAT (usually one sentence with a legal reference), put that sentence in `taxExemptionNote`, with the value and the quote copied as printed. If the invoice states no exemption, set `taxExemptionNote` to `null`.
+14. Return only the JSON object, without any other text.

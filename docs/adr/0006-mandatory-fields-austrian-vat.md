@@ -4,6 +4,8 @@ Status: accepted · Date: 2026-11-30 · Issue: #5
 
 Amended: 2026-12-01 (#40) — a line item without a quantity is accepted when it has a description and a net amount, and the reason names every such line. See "Amendment of 2026-12-01" below.
 
+Amended: 2026-12-01 (#42) — a present tax exemption note with an empty tax breakdown stands in for the tax breakdown (full invoice) and the tax rate (small invoice). See "Amendment of 2026-12-01: tax exemption note" below.
+
 ## Context
 
 An invoice that lacks a field required by § 11 of the Austrian VAT Act (UStG) does not entitle the recipient to deduct input tax. Which fields are required depends on fixed amounts, so code decides, not the model. The rule needs one answer to: which law it follows and where it stops, how each legal requirement maps to the invoice model (ADR 0003), which list applies when the gross total or the currency is missing or not EUR, and how several missing fields fit into the one result a rule returns.
@@ -76,8 +78,26 @@ An invoice that lacks a field required by § 11 of the Austrian VAT Act (UStG) d
 Requirements of § 11 UStG that the model (ADR 0003) cannot represent, and that this rule therefore does not check:
 
 - the date of supply or the service period;
-- the notes required for reverse charge, intra-Community supplies and tax exemptions;
+- the notes required for reverse charge and intra-Community supplies (the tax exemption note has a model field since the amendment of 2026-12-01 below; only its presence is checked);
 - that the invoice number forms a sequence across invoices;
 - the special rules for credit notes, invoices of other countries, and invoices in another currency.
 
 Adding any of them needs a model field first (a separate issue) and a change of this ADR. A change of either threshold is a change of the constants and of this ADR. Registering the rule in a running `RuleSet` is not part of this decision (issue #9).
+
+## Amendment of 2026-12-01: tax exemption note (#42)
+
+**Context.** § 11 (1) UStG asks a VAT-exempt invoice for a note that the supply is exempt in place of the tax amount. The model now has a field for it, `TaxExemptionNote` (ADR 0003, amendment of 2026-12-01). Without this amendment a correct exempt invoice fails with `missing: TaxBreakdown`, or `missing: TaxRate` on a small invoice.
+
+**Decision.**
+- When `TaxExemptionNote` is present (not empty or whitespace) **and** `TaxBreakdown` is empty, `TaxBreakdown` is not required on the full-invoice list, and the small-invoice `TaxRate` requirement is met.
+- The reason says so: the note `tax exemption note instead of tax breakdown` is added to the bracketed notes, after the gross-total, recipient-VAT-ID, currency and line-without-quantity notes, on `Pass` and `Fail` alike. The text after the bracket is unchanged, so a `Pass` still ends in `all mandatory fields present.` Example: `full invoice (gross total 500.00; tax exemption note instead of tax breakdown): all mandatory fields present.`
+- A present note beside a non-empty tax breakdown changes nothing: the tax lines are checked as before, and no note is added.
+- Every other requirement stays. In particular a full invoice still requires `Supplier.VatId`; rules for exempt suppliers without a VAT ID are out of scope.
+- **Presence only.** Whether the cited exemption applies, or whether its legal reference is right, is not judged, like every legal judgement in this rule. The note's text is confirmed only by `source-quote` (ADR 0007).
+
+**Alternatives.**
+- Require the note in addition to an empty breakdown only on the full list: a small invoice of an exempt supplier would still fail on `TaxRate`. Rejected.
+- Accept the note beside a non-empty breakdown: an invoice that prints tax lines would get its incomplete tax lines excused by a sentence. Rejected.
+- Match the note text against a list of legal references: a legal judgement in code, and a list that would never be complete. Out of scope.
+
+**Consequences.** The rule reads `TaxExemptionNote`. Reverse-charge and intra-Community notes remain unchecked.

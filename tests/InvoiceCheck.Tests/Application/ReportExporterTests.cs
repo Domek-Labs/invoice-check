@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using InvoiceCheck.Application;
 using InvoiceCheck.Domain;
 using InvoiceCheck.Pages;
@@ -187,6 +188,28 @@ public class ReportExporterTests
         {
             CultureInfo.CurrentCulture = previous;
         }
+    }
+
+    [Fact]
+    public void TheTaxExemptionNoteIsExportedUnderTotalsInCsvAndJson()
+    {
+        const string note = "This supply is exempt from VAT under § 6 UStG.";
+        var invoice = new Invoice([])
+        {
+            TaxExemptionNote = new(note, note),
+            NetTotal = new(500.00m, "Net total 500,00"),
+        };
+        var report = CheckReport.Checked(invoice, "invented text", [new(RuleIds.SourceQuote, RuleStatus.Pass, "2 values checked")]);
+
+        var lines = Lines(ReportExporter.Csv(report));
+        var json = JsonNode.Parse(ReportExporter.JsonBytes(report))!;
+
+        Assert.Equal("Totals", ResultModel.SectionTitle("TaxExemptionNote"));
+        Assert.Equal($"Totals,TaxExemptionNote,{note},{note},Pass,", Row(lines, "TaxExemptionNote"));
+        var value = Assert.Single(json["values"]!.AsArray(), v => v!["path"]!.GetValue<string>() == "TaxExemptionNote")!;
+        Assert.Equal(note, value["value"]!.GetValue<string>());
+        Assert.Equal(note, value["sourceQuote"]!.GetValue<string>());
+        Assert.Equal("Pass", value["status"]!.GetValue<string>());
     }
 
     [Fact]

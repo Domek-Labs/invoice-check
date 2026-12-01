@@ -60,7 +60,8 @@ public static class InvoiceSchema
     private static readonly string[] InvoiceProperties =
     [
         Name(nameof(Invoice.Number)), Name(nameof(Invoice.IssueDate)), Name(nameof(Invoice.Supplier)),
-        Name(nameof(Invoice.Recipient)), Name(nameof(Invoice.Currency)), Name(nameof(Invoice.LineItems)),
+        Name(nameof(Invoice.Recipient)), Name(nameof(Invoice.Currency)), Name(nameof(Invoice.TaxExemptionNote)),
+        Name(nameof(Invoice.LineItems)),
         Name(nameof(Invoice.TaxBreakdown)), Name(nameof(Invoice.NetTotal)), Name(nameof(Invoice.TaxTotal)),
         Name(nameof(Invoice.GrossTotal)),
     ];
@@ -82,7 +83,7 @@ public static class InvoiceSchema
         var root = StrictObject(
             InvoiceProperties,
             [
-                Text(), Date(), party.DeepClone(), party.DeepClone(), Text(),
+                Text(), Date(), party.DeepClone(), party.DeepClone(), Text(), Text(),
                 NullableArray(lineItem), NullableArray(taxLine), Number(), Number(), Number(),
             ]);
         return root.ToJsonString(Compact);
@@ -175,6 +176,7 @@ public static class InvoiceSchema
         var supplier = ReadParty(o, nameof(Invoice.Supplier));
         var recipient = ReadParty(o, nameof(Invoice.Recipient));
         var currency = ReadText(o, nameof(Invoice.Currency));
+        var taxExemptionNote = ReadText(o, nameof(Invoice.TaxExemptionNote));
         var lineItems = ReadList(o, nameof(Invoice.LineItems), LineItemProperties, ReadLineItem);
         var taxBreakdown = ReadList(o, nameof(Invoice.TaxBreakdown), TaxLineProperties, ReadTaxLine);
         var netTotal = ReadNumber(o, nameof(Invoice.NetTotal));
@@ -189,6 +191,7 @@ public static class InvoiceSchema
             Supplier = supplier,
             Recipient = recipient,
             Currency = currency,
+            TaxExemptionNote = taxExemptionNote,
             TaxBreakdown = taxBreakdown,
             NetTotal = netTotal,
             TaxTotal = taxTotal,

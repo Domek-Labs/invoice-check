@@ -81,6 +81,7 @@ public static class SampleInvoice
             ["iban"] = Value(RecipientIban.Replace(" ", string.Empty, StringComparison.Ordinal), $"IBAN {RecipientIban}"),
         },
         ["currency"] = Value("EUR", "Currency EUR"),
+        ["taxExemptionNote"] = null,
         ["lineItems"] = new JsonArray
         {
             Line("Consulting hours", 2m, 50.00m, 100.00m, "Consulting hours 2 x 50,00 = 100,00 20 %"),
@@ -100,13 +101,20 @@ public static class SampleInvoice
         ["grossTotal"] = Value(144.00m, "Gross total EUR 144,00"),
     };
 
-    /// <summary>Every value path of the sample, in walk order (ADR 0007), 1-based.</summary>
+    /// <summary>The one value path the sample leaves missing: it states no VAT exemption.</summary>
+    public const string NotStatedPath = "TaxExemptionNote";
+
+    /// <summary>
+    /// Every value path of the sample, in walk order (ADR 0007), 1-based. The walk includes
+    /// missing values, so <c>TaxExemptionNote</c> is listed although the sample states no
+    /// exemption (its value is missing).
+    /// </summary>
     public static readonly IReadOnlyList<string> Paths =
     [
         "Number", "IssueDate",
         "Supplier.Name", "Supplier.Address", "Supplier.VatId", "Supplier.Iban",
         "Recipient.Name", "Recipient.Address", "Recipient.VatId", "Recipient.Iban",
-        "Currency",
+        "Currency", "TaxExemptionNote",
         "LineItems[1].Description", "LineItems[1].Quantity", "LineItems[1].UnitPrice", "LineItems[1].NetAmount", "LineItems[1].TaxRate",
         "LineItems[2].Description", "LineItems[2].Quantity", "LineItems[2].UnitPrice", "LineItems[2].NetAmount", "LineItems[2].TaxRate",
         "TaxBreakdown[1].Rate", "TaxBreakdown[1].Net", "TaxBreakdown[1].Tax",
